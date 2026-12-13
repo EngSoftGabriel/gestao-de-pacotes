@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createWorker } from 'tesseract.js';
 
 const API = '/api/packages';
@@ -14,6 +14,20 @@ const initialPackages = [
 const formatDate = (value, options = {}) => value ? new Date(value).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short', ...options }) : '—';
 const isToday = (value) => new Date(value).toDateString() === new Date().toDateString();
 const initials = (name = '') => name.split(' ').filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase();
+const AUTH_STORAGE_KEY = 'pu-auth';
+
+function readStoredAuth() {
+  const stored = localStorage.getItem(AUTH_STORAGE_KEY) || sessionStorage.getItem(AUTH_STORAGE_KEY);
+  if (!stored) return null;
+  try {
+    const auth = JSON.parse(stored);
+    return auth?.token && auth?.user ? auth : null;
+  } catch {
+    localStorage.removeItem(AUTH_STORAGE_KEY);
+    sessionStorage.removeItem(AUTH_STORAGE_KEY);
+    return null;
+  }
+}
 
 function compressImage(file) {
   return new Promise((resolve, reject) => {
@@ -59,11 +73,78 @@ function Icon({ name, size = 20 }) {
     trash: <><path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m4 4v6m6-6v6" /></>,
     image: <><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="m21 15-5-5L5 21" /></>,
     menu: <><path d="M4 6h16M4 12h16M4 18h16" /></>,
+    logout: <><path d="M10 17l5-5-5-5M15 12H3M15 4h5a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-5" /></>,
+    user: <><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></>,
+    lock: <><rect x="5" y="10" width="14" height="11" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /></>,
+    eye: <><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z" /><circle cx="12" cy="12" r="2.5" /></>,
+    eyeOff: <><path d="m3 3 18 18M10.6 6.2A10.7 10.7 0 0 1 12 6c6.5 0 10 6 10 6a18 18 0 0 1-2.1 2.8M6.2 6.2C3.4 8.1 2 12 2 12s3.5 6 10 6a9.8 9.8 0 0 0 4-.8M9.9 9.9a3 3 0 0 0 4.2 4.2" /></>,
   };
   return <svg {...common}>{paths[name] || paths.box}</svg>;
 }
 
-function App() {
+function LoginScreen({ onLogin }) {
+  const [login, setLogin] = useState('');
+  const [password, setPassword] = useState('');
+  const [remember, setRemember] = useState(true);
+  const [showPassword, setShowPassword] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  async function submit(event) {
+    event.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      const response = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ login: login.trim(), password }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || 'Não foi possível entrar.');
+      onLogin({ token: result.token, user: result.user }, remember);
+    } catch (loginError) {
+      setError(loginError.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <main className="login-page">
+      <section className="login-brand-panel">
+        <div className="login-brand"><span className="brand-mark"><Icon name="box" size={23} /></span><span>package<span className="brand-light">universe</span><small>CONDOMÍNIO • GESTÃO</small></span></div>
+        <div className="login-hero">
+          <span className="login-kicker">PORTARIA ORGANIZADA</span>
+          <h1>Encomendas sob controle,<br /><strong>dia a dia mais leve.</strong></h1>
+          <p>Registre entregas, acompanhe retiradas e mantenha a rotina da portaria em ordem.</p>
+          <div className="login-feature-row"><span><Icon name="check" size={15} />Registro rápido</span><span><Icon name="check" size={15} />Dados seguros</span></div>
+        </div>
+        <div className="login-decoration login-decoration-one" /><div className="login-decoration login-decoration-two" />
+      </section>
+      <section className="login-form-panel">
+        <div className="login-form-wrap">
+          <div className="login-mobile-brand"><span className="brand-mark"><Icon name="box" size={21} /></span><span>package<span className="brand-light">universe</span></span></div>
+          <span className="login-kicker">BEM-VINDO DE VOLTA</span>
+          <h2>Acesse sua conta</h2>
+          <p className="login-subtitle">Entre com seu login e senha para acessar o sistema.</p>
+          <form onSubmit={submit} className="login-form">
+            <label htmlFor="login">Login</label>
+            <div className="login-input"><Icon name="user" size={18} /><input id="login" value={login} onChange={(event) => setLogin(event.target.value)} placeholder="Digite seu login" autoComplete="username" required autoFocus /></div>
+            <label htmlFor="password">Senha</label>
+            <div className="login-input"><Icon name="lock" size={18} /><input id="password" type={showPassword ? 'text' : 'password'} value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Digite sua senha" autoComplete="current-password" required /><button type="button" onClick={() => setShowPassword((current) => !current)} aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}><Icon name={showPassword ? 'eyeOff' : 'eye'} size={18} /></button></div>
+            <label className="remember-label"><input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} /><span>Manter conectado neste dispositivo</span></label>
+            {error && <div className="login-error" role="alert">{error}</div>}
+            <button className="login-submit" type="submit" disabled={busy}>{busy ? 'Entrando…' : <>Entrar <Icon name="chevron" size={17} /></>}</button>
+          </form>
+          <p className="login-help">Acesso exclusivo para usuários autorizados da portaria.</p>
+        </div>
+      </section>
+    </main>
+  );
+}
+
+function PackageApp({ token, user, onLogout }) {
   const [packages, setPackages] = useState(initialPackages);
   const [isDemo, setIsDemo] = useState(false);
   const [currentTime, setCurrentTime] = useState(() => new Date());
@@ -106,7 +187,11 @@ function App() {
 
   useEffect(() => {
     let active = true;
-    fetch(API).then((response) => {
+    fetch(API, { headers: { Authorization: `Bearer ${token}` } }).then((response) => {
+      if (response.status === 401) {
+        onLogout();
+        throw new Error('Sessão expirada.');
+      }
       if (!response.ok) throw new Error('API indisponível');
       return response.json();
     }).then((data) => {
@@ -127,7 +212,7 @@ function App() {
       }
     });
     return () => { active = false; };
-  }, []);
+  }, [token, onLogout]);
 
   useEffect(() => {
     if (isDemo) localStorage.setItem('pu-packages', JSON.stringify(packages));
@@ -222,9 +307,13 @@ function App() {
     }
     const response = await fetch(method === 'POST' ? API : `${API}/${item.id}`, {
       method,
-      headers: body instanceof FormData ? undefined : { 'Content-Type': 'application/json' },
+      headers: body instanceof FormData ? { Authorization: `Bearer ${token}` } : { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: method === 'DELETE' ? undefined : body,
     });
+    if (response.status === 401) {
+      onLogout();
+      throw new Error('Sua sessão expirou. Entre novamente.');
+    }
     if (!response.ok) {
       const result = await response.json().catch(() => ({}));
       throw new Error(result.error || 'Não foi possível salvar as alterações.');
@@ -257,7 +346,11 @@ function App() {
     try {
       if (isDemo) setPackages((current) => current.map((entry) => entry.id === item.id ? updated : entry));
       else {
-        const response = await fetch(`${API}/${item.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: updated.status }) });
+        const response = await fetch(`${API}/${item.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ status: updated.status }) });
+        if (response.status === 401) {
+          onLogout();
+          throw new Error('Sua sessão expirou. Entre novamente.');
+        }
         if (!response.ok) throw new Error('Não foi possível atualizar o status.');
         const saved = await response.json();
         setPackages((current) => current.map((entry) => entry.id === item.id ? saved : entry));
@@ -335,7 +428,7 @@ function App() {
         <button className="nav-item" onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}><Icon name="settings" size={19} /><span>Aparência</span><span className="theme-chip"><Icon name={theme === 'light' ? 'sun' : 'moon'} size={14} /></span></button>
         <div className="sidebar-bottom">
           <div className="help-card"><div className="help-icon"><Icon name="camera" size={17} /></div><strong>Mais agilidade no seu dia</strong><p>Registre uma entrega com uma foto e deixe o resto com a gente.</p><button onClick={openCreate}>Registrar encomenda <Icon name="chevron" size={15} /></button></div>
-          <div className="profile"><div className="avatar avatar-user">CM</div><div className="profile-info"><strong>Carlos Mendes</strong><span>Porteiro</span></div><button className="icon-btn profile-more" aria-label="Opções do perfil"><Icon name="more" size={19} /></button></div>
+          <div className="profile"><div className="avatar avatar-user">{initials(user.name)}</div><div className="profile-info"><strong>{user.name}</strong><span>Porteiro</span></div><button className="icon-btn profile-more" onClick={onLogout} aria-label="Sair"><Icon name="logout" size={19} /></button></div>
         </div>
       </aside>
       {mobileNav && <button className="nav-scrim" onClick={() => setMobileNav(false)} aria-label="Fechar menu" />}
@@ -349,13 +442,13 @@ function App() {
             <button className="install-btn" onClick={installApp}><Icon name="download" size={15} /> Baixar app</button>
             <button className="icon-btn theme-toggle" onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')} aria-label="Alternar tema"><Icon name={theme === 'light' ? 'moon' : 'sun'} size={19} /></button>
             <button className="icon-btn notification-btn" aria-label="Notificações"><Icon name="bell" size={19} /><i /></button>
-            <div className="avatar avatar-user top-avatar">CM</div>
+            <div className="avatar avatar-user top-avatar">{initials(user.name)}</div>
           </div>
         </header>
 
         <div className="page-wrap">
           <section className="welcome-row">
-            <div><div className="eyebrow"><span className="eyebrow-line" /> {currentTime.toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' }).toUpperCase()}</div><h1>{greeting}, Carlos <span className="wave">✦</span></h1><p>Acompanhe as encomendas e mantenha tudo em ordem.</p></div>
+            <div><div className="eyebrow"><span className="eyebrow-line" /> {currentTime.toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' }).toUpperCase()}</div><h1>{greeting}, {user.name.split(' ')[0]} <span className="wave">✦</span></h1><p>Acompanhe as encomendas e mantenha tudo em ordem.</p></div>
             <button className="primary-btn" onClick={openCreate}><Icon name="plus" size={18} /> Nova encomenda</button>
           </section>
 
@@ -415,6 +508,26 @@ function App() {
       {notice && <div className="toast"><span className="toast-mark"><Icon name="check" size={15} /></span>{notice}<button onClick={() => setNotice('')} aria-label="Fechar notificação"><Icon name="close" size={15} /></button></div>}
     </div>
   );
+}
+
+function App() {
+  const [auth, setAuth] = useState(readStoredAuth);
+
+  const handleLogin = useCallback((nextAuth, remember) => {
+    localStorage.removeItem(AUTH_STORAGE_KEY);
+    sessionStorage.removeItem(AUTH_STORAGE_KEY);
+    (remember ? localStorage : sessionStorage).setItem(AUTH_STORAGE_KEY, JSON.stringify(nextAuth));
+    setAuth(nextAuth);
+  }, []);
+
+  const handleLogout = useCallback(() => {
+    localStorage.removeItem(AUTH_STORAGE_KEY);
+    sessionStorage.removeItem(AUTH_STORAGE_KEY);
+    setAuth(null);
+  }, []);
+
+  if (!auth) return <LoginScreen onLogin={handleLogin} />;
+  return <PackageApp token={auth.token} user={auth.user} onLogout={handleLogout} />;
 }
 
 export default App;

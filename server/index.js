@@ -4,7 +4,7 @@ import cors from 'cors';
 import multer from 'multer';
 import mysql from 'mysql2/promise';
 import path from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
 
@@ -24,6 +24,29 @@ const pool = mysql.createPool({
   connectionLimit: 10,
   dateStrings: true,
 });
+
+const authTokens = new Map();
+const authLogin = process.env.AUTH_LOGIN?.trim();
+const authPassword = process.env.AUTH_PASSWORD;
+const authName = process.env.AUTH_NAME?.trim() || 'Usuário';
+
+function credentialsEqual(left, right) {
+  const leftBuffer = Buffer.from(left);
+  const rightBuffer = Buffer.from(right);
+  return leftBuffer.length === rightBuffer.length && timingSafeEqual(leftBuffer, rightBuffer);
+}
+
+function requireAuth(req, res, next) {
+  const token = req.get('authorization')?.replace(/^Bearer\s+/i, '');
+  const session = token && authTokens.get(token);
+  if (!session || session.expiresAt <= Date.now()) {
+    if (token) authTokens.delete(token);
+    res.status(401).json({ error: 'Sessão inválida ou expirada.' });
+    return;
+  }
+  req.authUser = session.user;
+  next();
+}
 
 const imageExtensions = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' };
 const upload = multer({
@@ -46,6 +69,22 @@ const upload = multer({
 app.use(cors());
 app.use(express.json());
 app.use('/uploads', express.static(uploadDirectory));
+
+app.post('/api/auth/login', (req, res) => {
+  if (!authLogin || !authPassword) {
+    res.status(503).json({ error: 'A autenticação ainda não foi configurada no servidor.' });
+    return;
+  }
+  const login = String(req.body?.login || '').trim();
+  const password = String(req.body?.password || '');
+  if (!credentialsEqual(login, authLogin) || !credentialsEqual(password, authPassword)) {
+    res.status(401).json({ error: 'Login ou senha inválidos.' });
+    return;
+  }
+  const token = randomBytes(32).toString('hex');
+  authTokens.set(token, { user: { name: authName, login: authLogin }, expiresAt: Date.now() + (8 * 60 * 60 * 1000) });
+  res.json({ token, user: { name: authName, login: authLogin } });
+});
 
 const fields = ['resident_name', 'unit', 'tracking_code', 'carrier', 'received_by', 'status'];
 
@@ -71,6 +110,8 @@ app.get('/api/health', async (_req, res) => {
     res.status(503).json({ error: 'Banco de dados indisponível.' });
   }
 });
+
+app.use('/api/packages', requireAuth);
 
 app.get('/api/packages', async (req, res) => {
   try {
