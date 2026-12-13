@@ -1,0 +1,17 @@
+{
+  "name": "Package Universe",
+  "short_name": "Package Universe",
+  "description": "Gestão ágil de encomendas para condomínios.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f6f7fb",
+  "theme_color": "#6258d9",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
