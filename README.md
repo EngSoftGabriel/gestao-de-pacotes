@@ -21,6 +21,21 @@ Se a API ou o MySQL ainda não estiverem configurados, a interface funciona em m
 
 Execute `npm run build` para gerar a interface em `dist/`. Depois, `npm start` inicia a API e também serve os arquivos de produção. Configure o servidor para usar HTTPS antes de disponibilizar o app fora da máquina local.
 
+### Vercel
+
+O projeto inclui uma função serverless em `api/index.js`. No projeto da Vercel, configure estas variáveis de ambiente:
+
+- `DB_HOST`: host público do MySQL
+- `DB_PORT`: porta do MySQL
+- `DB_USER`: usuário do MySQL
+- `DB_PASSWORD`: senha do MySQL
+- `DB_NAME`: nome do banco
+- `AUTH_LOGIN`: login do aplicativo
+- `AUTH_PASSWORD`: senha do aplicativo
+- `AUTH_NAME`: nome exibido no aplicativo
+
+O banco MySQL precisa ser acessível pela internet. Um MySQL local não pode ser acessado pela Vercel. Após configurar as variáveis, faça o deploy novamente.
+
 O botão **Baixar app** instala a aplicação como PWA em dispositivos compatíveis. No iPhone/iPad, abra no Safari e use **Compartilhar → Adicionar à Tela de Início**. Isso instala a versão web; não gera pacotes nativos `.apk` ou `.ipa`.
 
 ## Funcionalidades

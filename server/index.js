@@ -11,7 +11,9 @@ import fs from 'node:fs';
 const app = express();
 const port = Number(process.env.PORT || 3001);
 const root = path.dirname(fileURLToPath(import.meta.url));
-const uploadDirectory = path.join(root, 'uploads');
+const uploadDirectory = process.env.VERCEL === '1'
+  ? path.join('/tmp', 'package-universe-uploads')
+  : path.join(root, 'uploads');
 fs.mkdirSync(uploadDirectory, { recursive: true });
 
 const pool = mysql.createPool({
@@ -222,6 +224,10 @@ app.use((error, _req, res, _next) => {
   res.status(error.status || (error instanceof multer.MulterError ? 400 : 500)).json({ error: error.message || 'Erro interno do servidor.' });
 });
 
-app.listen(port, () => {
-  console.log(`Package Universe API listening on http://localhost:${port}`);
-});
+if (process.env.VERCEL !== '1') {
+  app.listen(port, () => {
+    console.log(`Package Universe API listening on http://localhost:${port}`);
+  });
+}
+
+export default app;
