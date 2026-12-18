@@ -2,7 +2,7 @@ import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
 import multer from 'multer';
-import mysql from 'mysql2/promise';
+import pg from 'pg';
 import path from 'node:path';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -16,15 +16,9 @@ const uploadDirectory = process.env.VERCEL === '1'
   : path.join(root, 'uploads');
 fs.mkdirSync(uploadDirectory, { recursive: true });
 
-const pool = mysql.createPool({
-  host: process.env.DB_HOST || 'localhost',
-  port: Number(process.env.DB_PORT || 3306),
-  user: process.env.DB_USER || 'root',
-  password: process.env.DB_PASSWORD || '',
-  database: process.env.DB_NAME || 'package_universe',
-  waitForConnections: true,
-  connectionLimit: 10,
-  dateStrings: true,
+const { Pool } = pg;
+const pool = new Pool({
+  connectionString: process.env.DATABASE_URL,
 });
 
 const authTokens = new Map();
@@ -121,11 +115,11 @@ app.get('/api/packages', async (req, res) => {
     let sql = 'SELECT * FROM packages';
     const values = [];
     if (from && to) {
-      sql += ' WHERE received_at >= ? AND received_at < DATE_ADD(?, INTERVAL 1 DAY)';
+      sql += ' WHERE received_at >= $1::date AND received_at < ($2::date + INTERVAL \'1 day\')';
       values.push(from, to);
     }
     sql += ' ORDER BY received_at DESC, id DESC';
-    const [rows] = await pool.query(sql, values);
+    const { rows } = await pool.query(sql, values);
     res.json(rows);
   } catch (error) {
     console.error('Could not list packages:', error.message);
@@ -141,9 +135,10 @@ app.post('/api/packages', upload.single('photo'), async (req, res) => {
       return;
     }
     const photoPath = req.file ? `/uploads/${req.file.filename}` : null;
-    const [result] = await pool.execute(
+    const { rows } = await pool.query(
       `INSERT INTO packages (resident_name, unit, tracking_code, carrier, received_by, status, photo_path, delivered_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       RETURNING *`,
       [
         payload.resident_name,
         payload.unit,
@@ -155,7 +150,6 @@ app.post('/api/packages', upload.single('photo'), async (req, res) => {
         payload.status === 'delivered' ? new Date() : null,
       ],
     );
-    const [rows] = await pool.execute('SELECT * FROM packages WHERE id = ?', [result.insertId]);
     res.status(201).json(rows[0]);
   } catch (error) {
     console.error('Could not create package:', error.message);
@@ -169,11 +163,11 @@ app.patch('/api/packages/:id', upload.single('photo'), async (req, res) => {
     const updates = [];
     const values = [];
     for (const [field, value] of Object.entries(payload)) {
-      updates.push(`${field} = ?`);
+      updates.push(`${field} = $${values.length + 1}`);
       values.push(value || null);
     }
     if (req.file) {
-      updates.push('photo_path = ?');
+      updates.push(`photo_path = $${values.length + 1}`);
       values.push(`/uploads/${req.file.filename}`);
     }
     if (payload.status === 'delivered') {
@@ -185,13 +179,17 @@ app.patch('/api/packages/:id', upload.single('photo'), async (req, res) => {
       res.status(400).json({ error: 'Nenhuma alteração informada.' });
       return;
     }
+    updates.push('updated_at = CURRENT_TIMESTAMP');
     values.push(req.params.id);
-    const [result] = await pool.execute(`UPDATE packages SET ${updates.join(', ')} WHERE id = ?`, values);
-    if (!result.affectedRows) {
+    const idPlaceholder = `$${values.length}`;
+    const { rows } = await pool.query(
+      `UPDATE packages SET ${updates.join(', ')} WHERE id = ${idPlaceholder} RETURNING *`,
+      values,
+    );
+    if (!rows.length) {
       res.status(404).json({ error: 'Encomenda não encontrada.' });
       return;
     }
-    const [rows] = await pool.execute('SELECT * FROM packages WHERE id = ?', [req.params.id]);
     res.json(rows[0]);
   } catch (error) {
     console.error('Could not update package:', error.message);
@@ -201,8 +199,8 @@ app.patch('/api/packages/:id', upload.single('photo'), async (req, res) => {
 
 app.delete('/api/packages/:id', async (req, res) => {
   try {
-    const [result] = await pool.execute('DELETE FROM packages WHERE id = ?', [req.params.id]);
-    if (!result.affectedRows) {
+    const { rowCount } = await pool.query('DELETE FROM packages WHERE id = $1', [req.params.id]);
+    if (!rowCount) {
       res.status(404).json({ error: 'Encomenda não encontrada.' });
       return;
     }
