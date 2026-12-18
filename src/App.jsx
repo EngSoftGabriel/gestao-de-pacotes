@@ -448,7 +448,7 @@ function PackageApp({ token, user, onLogout }) {
 
         <div className="page-wrap">
           <section className="welcome-row">
-            <div><div className="eyebrow"><span className="eyebrow-line" /> {currentTime.toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' }).toUpperCase()}</div><h1>{greeting}, {user.name.split(' ')[0]} <span className="wave">✦</span></h1><p>Acompanhe as encomendas e mantenha tudo em ordem.</p></div>
+            <div><div className="eyebrow"><span className="eyebrow-line" /> {currentTime.toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' }).toUpperCase()}</div><h1>{greeting}, {user.name} <span className="wave">✦</span></h1><p>Acompanhe as encomendas e mantenha tudo em ordem.</p></div>
             <button className="primary-btn" onClick={openCreate}><Icon name="plus" size={18} /> Nova encomenda</button>
           </section>
 
