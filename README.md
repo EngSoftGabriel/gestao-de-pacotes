@@ -1,6 +1,6 @@
 # Package Universe
 
-Aplicação de gestão de encomendas para portarias, com leitura OCR de etiquetas, acompanhamento de retirada, relatórios CSV e interface instalável em Android/iOS.
+Aplicação de gestão de encomendas para portarias, com leitura OCR de etiquetas, acompanhamento de retirada, relatórios PDF e interface instalável em Android/iOS.
 
 ## Requisitos
 
@@ -40,6 +40,6 @@ O botão **Baixar app** instala a aplicação como PWA em dispositivos compatív
 - Registro opcional do porteiro, unidade, transportadora e código de rastreio.
 - Marcação da encomenda como entregue ao morador, com data e hora.
 - Busca, filtros, remoção e resumo das encomendas.
-- Exportação de relatório diário, semanal ou mensal em CSV.
+- Exportação de relatório diário, semanal ou mensal em PDF.
 - Tema claro/escuro e instalação como PWA.
 

@@ -371,25 +371,138 @@ function PackageApp({ token, user, onLogout }) {
     }
   }
 
-  function downloadReport() {
-    const now = new Date();
-    const start = new Date(now);
-    if (period === 'weekly') start.setDate(now.getDate() - 6);
-    if (period === 'monthly') start.setDate(now.getDate() - 29);
-    start.setHours(0, 0, 0, 0);
-    const reportItems = packages.filter((item) => new Date(item.received_at) >= start && new Date(item.received_at) <= now);
-    const csvCell = (value) => `"${String(value || '').replaceAll('"', '""')}"`;
-    const rows = [
-      ['Morador', 'Unidade', 'Código de rastreio', 'Transportadora', 'Recebido por', 'Status', 'Recebido em', 'Entregue em'],
-      ...reportItems.map((item) => [item.resident_name, item.unit, item.tracking_code, item.carrier, item.received_by, item.status === 'delivered' ? 'Entregue' : 'Pendente', formatDate(item.received_at), formatDate(item.delivered_at)]),
-    ];
-    const csv = `\uFEFF${rows.map((row) => row.map(csvCell).join(';')).join('\n')}`;
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-    link.download = `package-universe-${period}-${now.toISOString().slice(0, 10)}.csv`;
-    link.click();
-    URL.revokeObjectURL(link.href);
-    setNotice(`Relatório ${period === 'daily' ? 'diário' : period === 'weekly' ? 'semanal' : 'mensal'} baixado.`);
+  async function downloadReport() {
+    try {
+      const { jsPDF } = await import('jspdf');
+      const now = new Date();
+      const start = new Date(now);
+      if (period === 'weekly') start.setDate(now.getDate() - 6);
+      if (period === 'monthly') start.setDate(now.getDate() - 29);
+      start.setHours(0, 0, 0, 0);
+      const reportItems = packages.filter((item) => new Date(item.received_at) >= start && new Date(item.received_at) <= now);
+      const periodLabel = period === 'daily' ? 'diário' : period === 'weekly' ? 'semanal' : 'mensal';
+      const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+      const pageWidth = doc.internal.pageSize.getWidth();
+      const pageHeight = doc.internal.pageSize.getHeight();
+      const margin = 14;
+      const columns = [
+        { label: 'Morador', width: 45 },
+        { label: 'Unidade', width: 28 },
+        { label: 'Rastreio', width: 38 },
+        { label: 'Transportadora', width: 33 },
+        { label: 'Recebido por', width: 33 },
+        { label: 'Status', width: 22 },
+        { label: 'Recebido em', width: 37 },
+        { label: 'Entregue em', width: 37 },
+      ];
+      const tableWidth = columns.reduce((sum, column) => sum + column.width, 0);
+      const tableX = (pageWidth - tableWidth) / 2;
+
+      doc.setProperties({
+        title: `Relatório ${periodLabel} - Package Universe`,
+        subject: 'Resumo das encomendas da portaria',
+        creator: 'Package Universe',
+      });
+
+      const drawHeader = (y) => {
+        doc.setFillColor(27, 54, 93);
+        doc.rect(tableX, y, tableWidth, 10, 'F');
+        doc.setTextColor(255, 255, 255);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(7.5);
+        let x = tableX;
+        columns.forEach((column) => {
+          doc.text(column.label, x + 2, y + 6.5);
+          x += column.width;
+        });
+        return y + 10;
+      };
+
+      doc.setTextColor(27, 54, 93);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(18);
+      doc.text('Package Universe', margin, 20);
+      doc.setFontSize(13);
+      doc.text(`Relatório ${periodLabel}`, margin, 29);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(9);
+      doc.setTextColor(75, 85, 99);
+      doc.text(`Gerado em ${now.toLocaleString('pt-BR')}`, margin, 36);
+      doc.text(`Período: ${start.toLocaleDateString('pt-BR')} a ${now.toLocaleDateString('pt-BR')}`, margin, 42);
+
+      const deliveredCount = reportItems.filter((item) => item.status === 'delivered').length;
+      const pendingCount = reportItems.length - deliveredCount;
+      doc.setFillColor(240, 245, 251);
+      doc.roundedRect(margin, 47, 75, 15, 2, 2, 'F');
+      doc.roundedRect(margin + 81, 47, 75, 15, 2, 2, 'F');
+      doc.roundedRect(margin + 162, 47, 75, 15, 2, 2, 'F');
+      doc.setTextColor(27, 54, 93);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(12);
+      doc.text(String(reportItems.length), margin + 5, 57);
+      doc.text(String(pendingCount), margin + 86, 57);
+      doc.text(String(deliveredCount), margin + 167, 57);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.5);
+      doc.text('Total de encomendas', margin + 5, 61);
+      doc.text('Aguardando retirada', margin + 86, 61);
+      doc.text('Entregues', margin + 167, 61);
+
+      let y = drawHeader(68);
+      const rows = reportItems.map((item) => [
+        item.resident_name,
+        item.unit,
+        item.tracking_code || '—',
+        item.carrier || '—',
+        item.received_by || '—',
+        item.status === 'delivered' ? 'Entregue' : 'Pendente',
+        formatDate(item.received_at),
+        formatDate(item.delivered_at),
+      ]);
+
+      if (!rows.length) {
+        rows.push(['Nenhuma encomenda encontrada no período.', '', '', '', '', '', '', '']);
+      }
+
+      rows.forEach((row, rowIndex) => {
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(7);
+        const wrapped = row.map((value, columnIndex) => doc.splitTextToSize(String(value || ''), columns[columnIndex].width - 4));
+        const rowHeight = Math.max(8, ...wrapped.map((lines) => lines.length * 3 + 3));
+        if (y + rowHeight > pageHeight - 15) {
+          doc.addPage();
+          y = drawHeader(20);
+        }
+
+        doc.setFillColor(rowIndex % 2 === 0 ? 255 : 247, rowIndex % 2 === 0 ? 255 : 249, rowIndex % 2 === 0 ? 255 : 252);
+        doc.rect(tableX, y, tableWidth, rowHeight, 'F');
+        doc.setDrawColor(225, 231, 239);
+        doc.rect(tableX, y, tableWidth, rowHeight);
+        doc.setTextColor(55, 65, 81);
+        let x = tableX;
+        wrapped.forEach((lines, columnIndex) => {
+          doc.text(lines, x + 2, y + 5);
+          x += columns[columnIndex].width;
+        });
+        y += rowHeight;
+      });
+
+      const pageCount = doc.getNumberOfPages();
+      for (let page = 1; page <= pageCount; page += 1) {
+        doc.setPage(page);
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(8);
+        doc.setTextColor(107, 114, 128);
+        doc.text('Package Universe', margin, pageHeight - 8);
+        doc.text(`Página ${page} de ${pageCount}`, pageWidth - margin, pageHeight - 8, { align: 'right' });
+      }
+
+      doc.save(`package-universe-${period}-${now.toISOString().slice(0, 10)}.pdf`);
+      setNotice(`Relatório ${periodLabel} em PDF baixado.`);
+    } catch (error) {
+      console.error('Could not generate PDF report:', error);
+      setNotice('Não foi possível gerar o relatório em PDF.');
+    }
   }
 
   async function installApp() {
@@ -482,7 +595,7 @@ function PackageApp({ token, user, onLogout }) {
                 <div className="activity-item"><div className="activity-icon activity-green"><Icon name="check" size={16} /></div><div><p>Encomenda retirada por <strong>{packages.find((item) => item.status === 'delivered')?.resident_name || 'morador'}</strong></p><span>Há algumas horas · Carlos Mendes</span></div></div>
                 <div className="activity-item"><div className="activity-icon activity-amber"><Icon name="clock" size={16} /></div><div><p>Pacote recebido dos <strong>Correios</strong></p><span>Hoje · 09:42 · Portaria</span></div></div>
               </div><button className="activity-link" onClick={() => setActiveNav('packages')}>Ver histórico completo <Icon name="chevron" size={15} /></button></div>
-              <div className="report-card"><div className="report-card-top"><div className="report-card-icon"><Icon name="chart" size={18} /></div><span className="report-decoration">↗</span></div><h3>Relatórios da portaria</h3><p>Tenha o resumo das encomendas sempre à mão.</p><div className="report-select-wrap"><select value={period} onChange={(event) => setPeriod(event.target.value)} aria-label="Período do relatório"><option value="daily">Relatório diário</option><option value="weekly">Últimos 7 dias</option><option value="monthly">Últimos 30 dias</option></select><Icon name="chevron" size={15} /></div><button className="report-download" onClick={downloadReport}><Icon name="download" size={16} /> Baixar relatório <span>CSV</span></button></div>
+              <div className="report-card"><div className="report-card-top"><div className="report-card-icon"><Icon name="chart" size={18} /></div><span className="report-decoration">↗</span></div><h3>Relatórios da portaria</h3><p>Tenha o resumo das encomendas sempre à mão.</p><div className="report-select-wrap"><select value={period} onChange={(event) => setPeriod(event.target.value)} aria-label="Período do relatório"><option value="daily">Relatório diário</option><option value="weekly">Últimos 7 dias</option><option value="monthly">Últimos 30 dias</option></select><Icon name="chevron" size={15} /></div><button className="report-download" onClick={downloadReport}><Icon name="download" size={16} /> Baixar relatório <span>PDF</span></button></div>
             </aside>
           </section>
 
