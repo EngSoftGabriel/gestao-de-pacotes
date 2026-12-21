@@ -616,7 +616,7 @@ function PackageApp({ token, user, onLogout }) {
             <aside className="right-column">
               <div className="panel activity-panel"><div className="panel-heading compact"><div><h2>Atividade recente</h2><p>Últimas atualizações</p></div><button className="icon-btn" aria-label="Mais opções"><Icon name="more" /></button></div><div className="activity-list">
                 <div className="activity-item"><div className="activity-icon activity-blue"><Icon name="box" size={16} /></div><div><p>Nova encomenda para <strong>{packages[0]?.resident_name || 'morador'}</strong></p><span>Registrada agora · Portaria</span></div></div>
-                <div className="activity-item"><div className="activity-icon activity-green"><Icon name="check" size={16} /></div><div><p>Encomenda retirada por <strong>{packages.find((item) => item.status === 'delivered')?.resident_name || 'morador'}</strong></p><span>Há algumas horas · Carlos Mendes</span></div></div>
+                <div className="activity-item"><div className="activity-icon activity-green"><Icon name="check" size={16} /></div><div><p>Encomenda retirada por <strong>{packages.find((item) => item.status === 'delivered')?.resident_name || 'morador'}</strong></p><span>Há algumas horas · {user.name}</span></div></div>
                 <div className="activity-item"><div className="activity-icon activity-amber"><Icon name="clock" size={16} /></div><div><p>Pacote recebido dos <strong>Correios</strong></p><span>Hoje · 09:42 · Portaria</span></div></div>
               </div><button className="activity-link" onClick={() => setActiveNav('packages')}>Ver histórico completo <Icon name="chevron" size={15} /></button></div>
               {renderReportCard()}
