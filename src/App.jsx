@@ -518,6 +518,26 @@ function PackageApp({ token, user, onLogout }) {
     else setNotice('Para instalar, abra o menu do navegador e escolha “Instalar app” ou “Adicionar à tela inicial”.');
   }
 
+  function renderPackagePanel(showAll) {
+    const visiblePackages = showAll ? filteredPackages : filteredPackages.slice(0, 6);
+    return (
+      <div className="panel packages-panel">
+        <div className="panel-heading"><div><div className="section-title-row"><h2>{showAll ? 'Todas as encomendas' : 'Encomendas recentes'}</h2><span className="total-pill">{filteredPackages.length}</span></div><p>Visualize e gerencie as entregas do condomínio.</p></div>{!showAll && <button className="subtle-link" onClick={() => setActiveNav('packages')}>Ver todas <Icon name="chevron" size={16} /></button>}</div>
+        <div className="table-controls"><div className="search-field"><Icon name="search" size={17} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar por morador, unidade..." aria-label="Buscar encomendas" /><kbd>⌘ K</kbd></div><div className="filter-tabs"><button className={filter === 'all' ? 'selected' : ''} onClick={() => setFilter('all')}>Todas</button><button className={filter === 'pending' ? 'selected' : ''} onClick={() => setFilter('pending')}>Pendentes <i /></button><button className={filter === 'delivered' ? 'selected' : ''} onClick={() => setFilter('delivered')}>Entregues</button></div></div>
+        <div className="package-table-wrap"><table className="package-table"><thead><tr><th>MORADOR</th><th>ENCOMENDA</th><th>RECEBIDA EM</th><th>STATUS</th><th aria-label="Ações" /></tr></thead><tbody>
+          {visiblePackages.length === 0 ? <tr><td className="empty-row" colSpan="5">Nenhuma encomenda encontrada. <button onClick={openCreate}>Registrar agora</button></td></tr> : visiblePackages.map((item, index) => <tr key={item.id}>
+            <td><div className="resident-cell"><div className={`avatar resident-avatar avatar-${index % 4}`}>{initials(item.resident_name)}</div><div><strong>{item.resident_name}</strong><span>{item.unit}</span></div></div></td>
+            <td><div className="parcel-cell"><div className="parcel-icon"><Icon name="box" size={17} /></div><div><strong>{item.carrier || 'Encomenda'}</strong><span>{item.tracking_code || 'Sem código'}</span></div></div></td>
+            <td><span className="received-time">{formatDate(item.received_at, { dateStyle: undefined, timeStyle: 'short' })}</span><span className="received-date">{isToday(item.received_at) ? 'Hoje' : new Date(item.received_at).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' })}</span></td>
+            <td><button className={`status-badge ${item.status}`} onClick={() => toggleDelivered(item)} title="Clique para alterar o status"><span />{item.status === 'delivered' ? 'Entregue' : 'Pendente'}</button></td>
+            <td><div className="row-actions"><button className="icon-btn" onClick={() => openEdit(item)} aria-label="Editar"><Icon name="edit" size={16} /></button><button className="icon-btn" onClick={() => deletePackage(item)} aria-label="Excluir"><Icon name="trash" size={16} /></button></div></td>
+          </tr>)}
+        </tbody></table></div>
+        <div className="table-footer"><span>Mostrando <strong>{visiblePackages.length}</strong> de <strong>{filteredPackages.length}</strong> encomendas</span>{!showAll && <button onClick={() => setActiveNav('packages')}>Ver todas as encomendas <Icon name="chevron" size={15} /></button>}</div>
+      </div>
+    );
+  }
+
   const nav = [
     { key: 'overview', label: 'Visão geral', icon: 'grid' },
     { key: 'packages', label: 'Encomendas', icon: 'box', count: pendingCount },
@@ -574,21 +594,8 @@ function PackageApp({ token, user, onLogout }) {
             <article className="stat-card stat-highlight"><div className="stat-top"><span className="stat-label">Organização do dia</span><span className="sparkle">✳</span></div><div className="highlight-copy">Portaria em<br /><strong>ritmo tranquilo.</strong></div><p>{pendingCount ? `${pendingCount} encomenda${pendingCount > 1 ? 's' : ''} esperando para ser retirada${pendingCount > 1 ? 's' : ''}.` : 'Nenhuma encomenda aguardando retirada.'}</p><div className="highlight-dots"><i /><i /><i /><i /><i /></div></article>
           </section>
 
-          <section className="content-grid">
-            <div className="panel packages-panel">
-              <div className="panel-heading"><div><div className="section-title-row"><h2>Encomendas recentes</h2><span className="total-pill">{filteredPackages.length}</span></div><p>Visualize e gerencie as entregas do condomínio.</p></div><button className="subtle-link" onClick={() => setActiveNav('packages')}>Ver todas <Icon name="chevron" size={16} /></button></div>
-              <div className="table-controls"><div className="search-field"><Icon name="search" size={17} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar por morador, unidade..." aria-label="Buscar encomendas" /><kbd>⌘ K</kbd></div><div className="filter-tabs"><button className={filter === 'all' ? 'selected' : ''} onClick={() => setFilter('all')}>Todas</button><button className={filter === 'pending' ? 'selected' : ''} onClick={() => setFilter('pending')}>Pendentes <i /></button><button className={filter === 'delivered' ? 'selected' : ''} onClick={() => setFilter('delivered')}>Entregues</button></div></div>
-              <div className="package-table-wrap"><table className="package-table"><thead><tr><th>MORADOR</th><th>ENCOMENDA</th><th>RECEBIDA EM</th><th>STATUS</th><th aria-label="Ações" /></tr></thead><tbody>
-                {filteredPackages.length === 0 ? <tr><td className="empty-row" colSpan="5">Nenhuma encomenda encontrada. <button onClick={openCreate}>Registrar agora</button></td></tr> : filteredPackages.slice(0, 6).map((item, index) => <tr key={item.id}>
-                  <td><div className="resident-cell"><div className={`avatar resident-avatar avatar-${index % 4}`}>{initials(item.resident_name)}</div><div><strong>{item.resident_name}</strong><span>{item.unit}</span></div></div></td>
-                  <td><div className="parcel-cell"><div className="parcel-icon"><Icon name="box" size={17} /></div><div><strong>{item.carrier || 'Encomenda'}</strong><span>{item.tracking_code || 'Sem código'}</span></div></div></td>
-                  <td><span className="received-time">{formatDate(item.received_at, { dateStyle: undefined, timeStyle: 'short' })}</span><span className="received-date">{isToday(item.received_at) ? 'Hoje' : new Date(item.received_at).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' })}</span></td>
-                  <td><button className={`status-badge ${item.status}`} onClick={() => toggleDelivered(item)} title="Clique para alterar o status"><span />{item.status === 'delivered' ? 'Entregue' : 'Pendente'}</button></td>
-                  <td><div className="row-actions"><button className="icon-btn" onClick={() => openEdit(item)} aria-label="Editar"><Icon name="edit" size={16} /></button><button className="icon-btn" onClick={() => deletePackage(item)} aria-label="Excluir"><Icon name="trash" size={16} /></button></div></td>
-                </tr>)}
-              </tbody></table></div>
-              <div className="table-footer"><span>Mostrando <strong>{Math.min(filteredPackages.length, 6)}</strong> de <strong>{filteredPackages.length}</strong> encomendas</span><button onClick={() => setActiveNav('packages')}>Ver todas as encomendas <Icon name="chevron" size={15} /></button></div>
-            </div>
+          {activeNav === 'packages' ? <section className="packages-page">{renderPackagePanel(true)}</section> : <section className="content-grid">
+            {renderPackagePanel(false)}
             <aside className="right-column">
               <div className="panel activity-panel"><div className="panel-heading compact"><div><h2>Atividade recente</h2><p>Últimas atualizações</p></div><button className="icon-btn" aria-label="Mais opções"><Icon name="more" /></button></div><div className="activity-list">
                 <div className="activity-item"><div className="activity-icon activity-blue"><Icon name="box" size={16} /></div><div><p>Nova encomenda para <strong>{packages[0]?.resident_name || 'morador'}</strong></p><span>Registrada agora · Portaria</span></div></div>
@@ -597,7 +604,7 @@ function PackageApp({ token, user, onLogout }) {
               </div><button className="activity-link" onClick={() => setActiveNav('packages')}>Ver histórico completo <Icon name="chevron" size={15} /></button></div>
               <div className="report-card"><div className="report-card-top"><div className="report-card-icon"><Icon name="chart" size={18} /></div><span className="report-decoration">↗</span></div><h3>Relatórios da portaria</h3><p>Tenha o resumo das encomendas sempre à mão.</p><div className="report-select-wrap"><select value={period} onChange={(event) => setPeriod(event.target.value)} aria-label="Período do relatório"><option value="daily">Relatório diário</option><option value="weekly">Últimos 7 dias</option><option value="monthly">Últimos 30 dias</option></select><Icon name="chevron" size={15} /></div><button className="report-download" onClick={downloadReport}><Icon name="download" size={16} /> Baixar relatório <span>PDF</span></button></div>
             </aside>
-          </section>
+          </section>}
 
           <section className="bottom-strip"><div className="strip-icon"><Icon name="camera" size={19} /></div><div><strong>Uma foto, menos trabalho.</strong><span>Fotografe a etiqueta e deixe a leitura dos dados com a gente.</span></div><button onClick={openCreate}>Experimentar agora <Icon name="chevron" size={15} /></button><div className="strip-orbit orbit-one" /><div className="strip-orbit orbit-two" /></section>
           <footer className="footer"><span>© {new Date().getFullYear()} Package Universe</span><span>Feito para facilitar o dia a dia da portaria <span className="footer-heart">♥</span></span><button onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}>{theme === 'light' ? 'Tema claro' : 'Tema escuro'} <Icon name={theme === 'light' ? 'sun' : 'moon'} size={14} /></button></footer>
