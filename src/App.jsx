@@ -538,6 +538,18 @@ function PackageApp({ token, user, onLogout }) {
     );
   }
 
+  function renderReportCard() {
+    return (
+      <div className="report-card">
+        <div className="report-card-top"><div className="report-card-icon"><Icon name="chart" size={18} /></div><span className="report-decoration">↗</span></div>
+        <h3>Relatórios da portaria</h3>
+        <p>Tenha o resumo das encomendas sempre à mão.</p>
+        <div className="report-select-wrap"><select value={period} onChange={(event) => setPeriod(event.target.value)} aria-label="Período do relatório"><option value="daily">Relatório diário</option><option value="weekly">Últimos 7 dias</option><option value="monthly">Últimos 30 dias</option></select><Icon name="chevron" size={15} /></div>
+        <button className="report-download" onClick={downloadReport}><Icon name="download" size={16} /> Baixar relatório <span>PDF</span></button>
+      </div>
+    );
+  }
+
   const nav = [
     { key: 'overview', label: 'Visão geral', icon: 'grid' },
     { key: 'packages', label: 'Encomendas', icon: 'box', count: pendingCount },
@@ -594,7 +606,12 @@ function PackageApp({ token, user, onLogout }) {
             <article className="stat-card stat-highlight"><div className="stat-top"><span className="stat-label">Organização do dia</span><span className="sparkle">✳</span></div><div className="highlight-copy">Portaria em<br /><strong>ritmo tranquilo.</strong></div><p>{pendingCount ? `${pendingCount} encomenda${pendingCount > 1 ? 's' : ''} esperando para ser retirada${pendingCount > 1 ? 's' : ''}.` : 'Nenhuma encomenda aguardando retirada.'}</p><div className="highlight-dots"><i /><i /><i /><i /><i /></div></article>
           </section>
 
-          {activeNav === 'packages' ? <section className="packages-page">{renderPackagePanel(true)}</section> : <section className="content-grid">
+          {activeNav === 'packages' ? <section className="packages-page">{renderPackagePanel(true)}</section> : activeNav === 'reports' ? <section className="reports-page">
+            <div className="panel">
+              <div className="panel-heading"><div><div className="section-title-row"><h2>Relatórios</h2></div><p>Selecione o período e baixe o resumo das encomendas em PDF.</p></div></div>
+              {renderReportCard()}
+            </div>
+          </section> : <section className="content-grid">
             {renderPackagePanel(false)}
             <aside className="right-column">
               <div className="panel activity-panel"><div className="panel-heading compact"><div><h2>Atividade recente</h2><p>Últimas atualizações</p></div><button className="icon-btn" aria-label="Mais opções"><Icon name="more" /></button></div><div className="activity-list">
@@ -602,7 +619,7 @@ function PackageApp({ token, user, onLogout }) {
                 <div className="activity-item"><div className="activity-icon activity-green"><Icon name="check" size={16} /></div><div><p>Encomenda retirada por <strong>{packages.find((item) => item.status === 'delivered')?.resident_name || 'morador'}</strong></p><span>Há algumas horas · Carlos Mendes</span></div></div>
                 <div className="activity-item"><div className="activity-icon activity-amber"><Icon name="clock" size={16} /></div><div><p>Pacote recebido dos <strong>Correios</strong></p><span>Hoje · 09:42 · Portaria</span></div></div>
               </div><button className="activity-link" onClick={() => setActiveNav('packages')}>Ver histórico completo <Icon name="chevron" size={15} /></button></div>
-              <div className="report-card"><div className="report-card-top"><div className="report-card-icon"><Icon name="chart" size={18} /></div><span className="report-decoration">↗</span></div><h3>Relatórios da portaria</h3><p>Tenha o resumo das encomendas sempre à mão.</p><div className="report-select-wrap"><select value={period} onChange={(event) => setPeriod(event.target.value)} aria-label="Período do relatório"><option value="daily">Relatório diário</option><option value="weekly">Últimos 7 dias</option><option value="monthly">Últimos 30 dias</option></select><Icon name="chevron" size={15} /></div><button className="report-download" onClick={downloadReport}><Icon name="download" size={16} /> Baixar relatório <span>PDF</span></button></div>
+              {renderReportCard()}
             </aside>
           </section>}
 
