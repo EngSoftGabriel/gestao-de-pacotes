@@ -573,7 +573,7 @@ function PackageApp({ token, user, onLogout }) {
         <button className="nav-item" onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}><Icon name="settings" size={19} /><span>Aparência</span><span className="theme-chip"><Icon name={theme === 'light' ? 'sun' : 'moon'} size={14} /></span></button>
         <div className="sidebar-bottom">
           <div className="help-card"><div className="help-icon"><Icon name="camera" size={17} /></div><strong>Mais agilidade no seu dia</strong><p>Registre uma entrega com uma foto e deixe o resto com a gente.</p><button onClick={openCreate}>Registrar encomenda <Icon name="chevron" size={15} /></button></div>
-          <div className="profile"><div className="avatar avatar-user">{initials(user.name)}</div><div className="profile-info"><strong>{user.name}</strong><span>Porteiro</span></div><button className="icon-btn profile-more" onClick={onLogout} aria-label="Sair"><Icon name="logout" size={19} /></button></div>
+          <div className="profile"><div className="avatar avatar-user">{initials(user.name)}</div><div className="profile-info"><strong>{user.name}</strong><span>{user.role === 'admin' ? 'Administrador' : 'Porteiro'}</span></div><button className="icon-btn profile-more" onClick={onLogout} aria-label="Sair"><Icon name="logout" size={19} /></button></div>
         </div>
       </aside>
       {mobileNav && <button className="nav-scrim" onClick={() => setMobileNav(false)} aria-label="Fechar menu" />}

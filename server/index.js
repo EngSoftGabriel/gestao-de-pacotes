@@ -22,9 +22,20 @@ const pool = new Pool({
 });
 
 const authTokens = new Map();
-const authLogin = process.env.AUTH_LOGIN?.trim();
-const authPassword = process.env.AUTH_PASSWORD;
-const authName = process.env.AUTH_NAME?.trim() || 'Usuário';
+const authAccounts = [
+  {
+    login: process.env.AUTH_LOGIN?.trim(),
+    password: process.env.AUTH_PASSWORD,
+    name: process.env.AUTH_NAME?.trim() || 'Usuário',
+    role: 'porter',
+  },
+  {
+    login: process.env.AUTH_ADMIN_LOGIN?.trim(),
+    password: process.env.AUTH_ADMIN_PASSWORD,
+    name: process.env.AUTH_ADMIN_NAME?.trim() || 'Administrador',
+    role: 'admin',
+  },
+].filter((account) => account.login && account.password);
 
 function credentialsEqual(left, right) {
   const leftBuffer = Buffer.from(left);
@@ -67,19 +78,23 @@ app.use(express.json());
 app.use('/uploads', express.static(uploadDirectory));
 
 app.post('/api/auth/login', (req, res) => {
-  if (!authLogin || !authPassword) {
+  if (!authAccounts.length) {
     res.status(503).json({ error: 'A autenticação ainda não foi configurada no servidor.' });
     return;
   }
   const login = String(req.body?.login || '').trim();
   const password = String(req.body?.password || '');
-  if (!credentialsEqual(login, authLogin) || !credentialsEqual(password, authPassword)) {
+  const account = authAccounts.find((candidate) =>
+    credentialsEqual(login, candidate.login) && credentialsEqual(password, candidate.password),
+  );
+  if (!account) {
     res.status(401).json({ error: 'Login ou senha inválidos.' });
     return;
   }
   const token = randomBytes(32).toString('hex');
-  authTokens.set(token, { user: { name: authName, login: authLogin }, expiresAt: Date.now() + (8 * 60 * 60 * 1000) });
-  res.json({ token, user: { name: authName, login: authLogin } });
+  const user = { name: account.name, login: account.login, role: account.role };
+  authTokens.set(token, { user, expiresAt: Date.now() + (8 * 60 * 60 * 1000) });
+  res.json({ token, user });
 });
 
 const fields = ['resident_name', 'unit', 'tracking_code', 'carrier', 'received_by', 'status'];
