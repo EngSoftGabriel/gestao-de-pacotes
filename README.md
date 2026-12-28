@@ -1,4 +1,4 @@
-# Package Universe
+# Diario Universe
 
 Aplicação de gestão de encomendas para portarias, com leitura OCR de etiquetas, acompanhamento de retirada, relatórios PDF e interface instalável em Android/iOS.
 

@@ -12,7 +12,7 @@ const app = express();
 const port = Number(process.env.PORT || 3001);
 const root = path.dirname(fileURLToPath(import.meta.url));
 const uploadDirectory = process.env.VERCEL === '1'
-  ? path.join('/tmp', 'package-universe-uploads')
+  ? path.join('/tmp', 'diario-universe-uploads')
   : path.join(root, 'uploads');
 fs.mkdirSync(uploadDirectory, { recursive: true });
 
@@ -97,7 +97,7 @@ app.post('/api/auth/login', (req, res) => {
   res.json({ token, user });
 });
 
-const fields = ['resident_name', 'unit', 'tracking_code', 'carrier', 'received_by', 'status'];
+const fields = ['resident_name', 'unit', 'tracking_code', 'carrier', 'received_by', 'status', 'delivered_to_type'];
 
 function packagePayload(body) {
   const payload = {};
@@ -109,7 +109,28 @@ function packagePayload(body) {
   if (payload.status !== undefined && !['pending', 'delivered'].includes(payload.status)) {
     throw new Error('Status inválido.');
   }
+  if (payload.delivered_to_type !== undefined
+    && payload.delivered_to_type !== null
+    && !['resident', 'visitor_employee'].includes(payload.delivered_to_type)) {
+    throw new Error('Tipo de destinatário inválido.');
+  }
   return payload;
+}
+
+function getOperationalDayKey(now = new Date()) {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Sao_Paulo',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(now).map((part) => [part.type, part.value]),
+  );
+  const date = new Date(`${parts.year}-${parts.month}-${parts.day}T12:00:00Z`);
+  if (Number(parts.hour) < 7) date.setUTCDate(date.getUTCDate() - 1);
+  return date.toISOString().slice(0, 10);
 }
 
 app.get('/api/health', async (_req, res) => {
@@ -129,7 +150,11 @@ app.get('/api/packages', async (req, res) => {
     const { from, to } = req.query;
     let sql = 'SELECT * FROM packages';
     const values = [];
-    if (from && to) {
+    if (req.authUser.role === 'porter') {
+      sql += ` WHERE received_at >= ($1::date + INTERVAL '7 hours') AT TIME ZONE 'America/Sao_Paulo'
+               AND received_at < ($1::date + INTERVAL '1 day 7 hours') AT TIME ZONE 'America/Sao_Paulo'`;
+      values.push(getOperationalDayKey());
+    } else if (from && to) {
       sql += ' WHERE received_at >= $1::date AND received_at < ($2::date + INTERVAL \'1 day\')';
       values.push(from, to);
     }
@@ -168,7 +193,8 @@ app.post('/api/packages', upload.single('photo'), async (req, res) => {
     res.status(201).json(rows[0]);
   } catch (error) {
     console.error('Could not create package:', error.message);
-    res.status(error.message === 'Status inválido.' ? 400 : 500).json({ error: error.message || 'Não foi possível registrar a encomenda.' });
+    const invalidPayload = ['Status inválido.', 'Tipo de destinatário inválido.'].includes(error.message);
+    res.status(invalidPayload ? 400 : 500).json({ error: error.message || 'Não foi possível registrar a encomenda.' });
   }
 });
 
@@ -208,7 +234,8 @@ app.patch('/api/packages/:id', upload.single('photo'), async (req, res) => {
     res.json(rows[0]);
   } catch (error) {
     console.error('Could not update package:', error.message);
-    res.status(error.message === 'Status inválido.' ? 400 : 500).json({ error: error.message || 'Não foi possível atualizar a encomenda.' });
+    const invalidPayload = ['Status inválido.', 'Tipo de destinatário inválido.'].includes(error.message);
+    res.status(invalidPayload ? 400 : 500).json({ error: error.message || 'Não foi possível atualizar a encomenda.' });
   }
 });
 
@@ -239,7 +266,7 @@ app.use((error, _req, res, _next) => {
 
 if (process.env.VERCEL !== '1') {
   app.listen(port, () => {
-    console.log(`Package Universe API listening on http://localhost:${port}`);
+    console.log(`Diario Universe API listening on http://localhost:${port}`);
   });
 }
 

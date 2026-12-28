@@ -12,7 +12,18 @@ const initialPackages = [
 ];
 
 const formatDate = (value, options = {}) => value ? new Date(value).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short', ...options }) : '—';
-const isToday = (value) => new Date(value).toDateString() === new Date().toDateString();
+const OPERATIONAL_DAY_START_HOUR = 7;
+
+function getOperationalDayKey(value = new Date()) {
+  const date = new Date(value);
+  if (date.getHours() < OPERATIONAL_DAY_START_HOUR) date.setDate(date.getDate() - 1);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+function isOperationalToday(value, now = new Date()) {
+  return Boolean(value) && getOperationalDayKey(value) === getOperationalDayKey(now);
+}
+
 const initials = (name = '') => name.split(' ').filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase();
 const AUTH_STORAGE_KEY = 'pu-auth';
 
@@ -113,7 +124,7 @@ function LoginScreen({ onLogin }) {
   return (
     <main className="login-page">
       <section className="login-brand-panel">
-        <div className="login-brand"><span className="brand-mark"><Icon name="box" size={23} /></span><span>package<span className="brand-light">universe</span><small>CONDOMÍNIO • GESTÃO</small></span></div>
+        <div className="login-brand"><span className="brand-mark"><Icon name="box" size={23} /></span><span>Diario<span className="brand-light">Universe</span><small>CONDOMÍNIO • GESTÃO</small></span></div>
         <div className="login-hero">
           <span className="login-kicker">PORTARIA ORGANIZADA</span>
           <h1>Encomendas sob controle,<br /><strong>dia a dia mais leve.</strong></h1>
@@ -124,7 +135,7 @@ function LoginScreen({ onLogin }) {
       </section>
       <section className="login-form-panel">
         <div className="login-form-wrap">
-          <div className="login-mobile-brand"><span className="brand-mark"><Icon name="box" size={21} /></span><span>package<span className="brand-light">universe</span></span></div>
+          <div className="login-mobile-brand"><span className="brand-mark"><Icon name="box" size={21} /></span><span>Diario<span className="brand-light">Universe</span></span></div>
           <span className="login-kicker">BEM-VINDO DE VOLTA</span>
           <h2>Acesse sua conta</h2>
           <p className="login-subtitle">Entre com seu login e senha para acessar o sistema.</p>
@@ -162,6 +173,7 @@ function PackageApp({ token, user, onLogout }) {
   const [notice, setNotice] = useState('');
   const [activeNav, setActiveNav] = useState('overview');
   const [mobileNav, setMobileNav] = useState(false);
+  const [pickupMenuId, setPickupMenuId] = useState(null);
   const [installPrompt, setInstallPrompt] = useState(null);
   const [iosInstallHelp, setIosInstallHelp] = useState(false);
   const fileInput = useRef(null);
@@ -224,18 +236,23 @@ function PackageApp({ token, user, onLogout }) {
     return () => clearTimeout(timer);
   }, [notice]);
 
-  const todayPackages = useMemo(() => packages.filter((item) => isToday(item.received_at)), [packages]);
+  const todayPackages = useMemo(() => packages.filter((item) => isOperationalToday(item.received_at, currentTime)), [packages, currentTime]);
+  const scopePackages = useMemo(() => user.role === 'porter'
+    ? packages.filter((item) => isOperationalToday(item.received_at, currentTime))
+    : packages, [packages, user.role, currentTime]);
   const pendingCount = todayPackages.filter((item) => item.status === 'pending').length;
   const deliveredToday = todayPackages.filter((item) => item.status === 'delivered').length;
   const deliveredPercent = todayPackages.length ? Math.round((deliveredToday / todayPackages.length) * 100) : 0;
   const hour = currentTime.getHours();
   const greeting = hour >= 4 && hour < 13 ? 'Bom dia' : hour >= 13 && hour < 18 ? 'Boa tarde' : 'Boa noite';
-  const filteredPackages = useMemo(() => packages.filter((item) => {
+  const matchesTableFilters = useCallback((item) => {
     const term = query.toLowerCase();
     const matchesQuery = [item.resident_name, item.unit, item.tracking_code, item.carrier].some((value) => (value || '').toLowerCase().includes(term));
     const matchesFilter = filter === 'all' || item.status === filter;
     return matchesQuery && matchesFilter;
-  }), [packages, query, filter]);
+  }, [query, filter]);
+  const filteredPackages = useMemo(() => scopePackages.filter(matchesTableFilters), [scopePackages, matchesTableFilters]);
+  const recentFilteredPackages = useMemo(() => todayPackages.filter(matchesTableFilters), [todayPackages, matchesTableFilters]);
 
   function openCreate() {
     setEditing(null);
@@ -341,12 +358,22 @@ function PackageApp({ token, user, onLogout }) {
     }
   }
 
-  async function toggleDelivered(item) {
-    const updated = { ...item, status: item.status === 'pending' ? 'delivered' : 'pending', delivered_at: item.status === 'pending' ? new Date().toISOString() : null };
+  async function toggleDelivered(item, recipientType = null) {
+    const isDelivering = item.status === 'pending';
+    const updated = {
+      ...item,
+      status: isDelivering ? 'delivered' : 'pending',
+      delivered_at: isDelivering ? new Date().toISOString() : null,
+      delivered_to_type: isDelivering ? recipientType : null,
+    };
     try {
       if (isDemo) setPackages((current) => current.map((entry) => entry.id === item.id ? updated : entry));
       else {
-        const response = await fetch(`${API}/${item.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ status: updated.status }) });
+        const response = await fetch(`${API}/${item.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ status: updated.status, delivered_to_type: updated.delivered_to_type }),
+        });
         if (response.status === 401) {
           onLogout();
           throw new Error('Sua sessão expirou. Entre novamente.');
@@ -355,7 +382,10 @@ function PackageApp({ token, user, onLogout }) {
         const saved = await response.json();
         setPackages((current) => current.map((entry) => entry.id === item.id ? saved : entry));
       }
-      setNotice(updated.status === 'delivered' ? 'Encomenda marcada como entregue.' : 'Encomenda voltou para pendentes.');
+      setNotice(updated.status === 'delivered'
+        ? `Encomenda entregue ao ${recipientType === 'visitor_employee' ? 'visitante/funcionário' : 'morador'}.`
+        : 'Encomenda voltou para pendentes.');
+      setPickupMenuId(null);
     } catch (error) {
       setNotice(error.message);
     }
@@ -399,9 +429,9 @@ function PackageApp({ token, user, onLogout }) {
       const tableX = (pageWidth - tableWidth) / 2;
 
       doc.setProperties({
-        title: `Relatório ${periodLabel} - Package Universe`,
+        title: `Relatório ${periodLabel} - Diario Universe`,
         subject: 'Resumo das encomendas da portaria',
-        creator: 'Package Universe',
+        creator: 'Diario Universe',
       });
 
       const drawHeader = (y) => {
@@ -421,7 +451,7 @@ function PackageApp({ token, user, onLogout }) {
       doc.setTextColor(27, 54, 93);
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(18);
-      doc.text('Package Universe', margin, 20);
+      doc.text('Diario Universe', margin, 20);
       doc.setFontSize(13);
       doc.text(`Relatório ${periodLabel}`, margin, 29);
       doc.setFont('helvetica', 'normal');
@@ -493,11 +523,11 @@ function PackageApp({ token, user, onLogout }) {
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(8);
         doc.setTextColor(107, 114, 128);
-        doc.text('Package Universe', margin, pageHeight - 8);
+        doc.text('Diario Universe', margin, pageHeight - 8);
         doc.text(`Página ${page} de ${pageCount}`, pageWidth - margin, pageHeight - 8, { align: 'right' });
       }
 
-      doc.save(`package-universe-${period}-${now.toISOString().slice(0, 10)}.pdf`);
+      doc.save(`diario-universe-${period}-${now.toISOString().slice(0, 10)}.pdf`);
       setNotice(`Relatório ${periodLabel} em PDF baixado.`);
     } catch (error) {
       console.error('Could not generate PDF report:', error);
@@ -509,7 +539,7 @@ function PackageApp({ token, user, onLogout }) {
     if (installPrompt) {
       await installPrompt.prompt();
       const choice = await installPrompt.userChoice;
-      if (choice.outcome === 'accepted') setNotice('Package Universe instalado no seu dispositivo.');
+      if (choice.outcome === 'accepted') setNotice('Diario Universe instalado no seu dispositivo.');
       setInstallPrompt(null);
       return;
     }
@@ -519,21 +549,34 @@ function PackageApp({ token, user, onLogout }) {
   }
 
   function renderPackagePanel(showAll) {
-    const visiblePackages = showAll ? filteredPackages : filteredPackages.slice(0, 6);
+    const panelPackages = showAll ? filteredPackages : recentFilteredPackages;
+    const visiblePackages = showAll ? panelPackages : panelPackages.slice(0, 6);
     return (
       <div className="panel packages-panel">
-        <div className="panel-heading"><div><div className="section-title-row"><h2>{showAll ? 'Todas as encomendas' : 'Encomendas recentes'}</h2><span className="total-pill">{filteredPackages.length}</span></div><p>Visualize e gerencie as entregas do condomínio.</p></div>{!showAll && <button className="subtle-link" onClick={() => setActiveNav('packages')}>Ver todas <Icon name="chevron" size={16} /></button>}</div>
+        <div className="panel-heading"><div><div className="section-title-row"><h2>{showAll ? 'Todas as encomendas' : 'Encomendas recentes'}</h2><span className="total-pill">{panelPackages.length}</span></div><p>Visualize e gerencie as entregas do condomínio.</p></div>{!showAll && <button className="subtle-link" onClick={() => setActiveNav('packages')}>Ver todas <Icon name="chevron" size={16} /></button>}</div>
         <div className="table-controls"><div className="search-field"><Icon name="search" size={17} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar por morador, unidade..." aria-label="Buscar encomendas" /><kbd>⌘ K</kbd></div><div className="filter-tabs"><button className={filter === 'all' ? 'selected' : ''} onClick={() => setFilter('all')}>Todas</button><button className={filter === 'pending' ? 'selected' : ''} onClick={() => setFilter('pending')}>Pendentes <i /></button><button className={filter === 'delivered' ? 'selected' : ''} onClick={() => setFilter('delivered')}>Entregues</button></div></div>
         <div className="package-table-wrap"><table className="package-table"><thead><tr><th>MORADOR</th><th>ENCOMENDA</th><th>RECEBIDA EM</th><th>STATUS</th><th aria-label="Ações" /></tr></thead><tbody>
           {visiblePackages.length === 0 ? <tr><td className="empty-row" colSpan="5">Nenhuma encomenda encontrada. <button onClick={openCreate}>Registrar agora</button></td></tr> : visiblePackages.map((item, index) => <tr key={item.id}>
-            <td><div className="resident-cell"><div className={`avatar resident-avatar avatar-${index % 4}`}>{initials(item.resident_name)}</div><div><strong>{item.resident_name}</strong><span>{item.unit}</span></div></div></td>
-            <td><div className="parcel-cell"><div className="parcel-icon"><Icon name="box" size={17} /></div><div><strong>{item.carrier || 'Encomenda'}</strong><span>{item.tracking_code || 'Sem código'}</span></div></div></td>
-            <td><span className="received-time">{formatDate(item.received_at, { dateStyle: undefined, timeStyle: 'short' })}</span><span className="received-date">{isToday(item.received_at) ? 'Hoje' : new Date(item.received_at).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' })}</span></td>
-            <td><button className={`status-badge ${item.status}`} onClick={() => toggleDelivered(item)} title="Clique para alterar o status"><span />{item.status === 'delivered' ? 'Entregue' : 'Pendente'}</button></td>
-            <td><div className="row-actions"><button className="icon-btn" onClick={() => openEdit(item)} aria-label="Editar"><Icon name="edit" size={16} /></button><button className="icon-btn" onClick={() => deletePackage(item)} aria-label="Excluir"><Icon name="trash" size={16} /></button></div></td>
+            <td data-label="Morador"><div className="resident-cell"><div className={`avatar resident-avatar avatar-${index % 4}`}>{initials(item.resident_name)}</div><div><strong>{item.resident_name}</strong><span>{item.unit}</span></div></div></td>
+            <td data-label="Encomenda"><div className="parcel-cell"><div className="parcel-icon"><Icon name="box" size={17} /></div><div><strong>{item.carrier || 'Encomenda'}</strong><span>{item.tracking_code || 'Sem código'}</span></div></div></td>
+            <td data-label="Recebida em"><span className="received-time">{formatDate(item.received_at, { dateStyle: undefined, timeStyle: 'short' })}</span><span className="received-date">{isOperationalToday(item.received_at, currentTime) ? 'Hoje' : new Date(item.received_at).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' })}</span></td>
+            <td data-label="Status"><div className="status-cell">
+              {item.status === 'delivered'
+                ? <button className="status-badge delivered" onClick={() => toggleDelivered(item)} title="Clique para voltar a pendente"><span />Entregue</button>
+                : <span className="status-badge pending"><span />Pendente</span>}
+              {item.status === 'pending' && <div className="pickup-menu-wrap">
+                <button className="pickup-btn" onClick={() => setPickupMenuId((current) => current === item.id ? null : item.id)}><Icon name="check" size={13} /> Registrar retirada</button>
+                {pickupMenuId === item.id && <div className="pickup-menu">
+                  <span>Quem retirou?</span>
+                  <button onClick={() => toggleDelivered(item, 'resident')}><Icon name="user" size={14} /> Morador</button>
+                  <button onClick={() => toggleDelivered(item, 'visitor_employee')}><Icon name="user" size={14} /> Visitante/Funcionário</button>
+                </div>}
+              </div>}
+            </div></td>
+            <td data-label="Ações"><div className="row-actions"><button className="icon-btn" onClick={() => openEdit(item)} aria-label="Editar"><Icon name="edit" size={16} /></button><button className="icon-btn" onClick={() => deletePackage(item)} aria-label="Excluir"><Icon name="trash" size={16} /></button></div></td>
           </tr>)}
         </tbody></table></div>
-        <div className="table-footer"><span>Mostrando <strong>{visiblePackages.length}</strong> de <strong>{filteredPackages.length}</strong> encomendas</span>{!showAll && <button onClick={() => setActiveNav('packages')}>Ver todas as encomendas <Icon name="chevron" size={15} /></button>}</div>
+        <div className="table-footer"><span>Mostrando <strong>{visiblePackages.length}</strong> de <strong>{panelPackages.length}</strong> encomendas</span>{!showAll && <button onClick={() => setActiveNav('packages')}>Ver todas as encomendas <Icon name="chevron" size={15} /></button>}</div>
       </div>
     );
   }
@@ -561,7 +604,7 @@ function PackageApp({ token, user, onLogout }) {
       <aside className={`sidebar ${mobileNav ? 'sidebar-open' : ''}`}>
         <a className="brand" href="#" onClick={() => setActiveNav('overview')}>
           <span className="brand-mark"><Icon name="box" size={22} /></span>
-          <span>package<span className="brand-light">universe</span><small>CONDOMÍNIO • GESTÃO</small></span>
+          <span>Diario<span className="brand-light">Universe</span><small>CONDOMÍNIO • GESTÃO</small></span>
         </a>
         <div className="sidebar-label">MENU PRINCIPAL</div>
         <nav className="side-nav">
@@ -615,8 +658,8 @@ function PackageApp({ token, user, onLogout }) {
             {renderPackagePanel(false)}
             <aside className="right-column">
               <div className="panel activity-panel"><div className="panel-heading compact"><div><h2>Atividade recente</h2><p>Últimas atualizações</p></div><button className="icon-btn" aria-label="Mais opções"><Icon name="more" /></button></div><div className="activity-list">
-                <div className="activity-item"><div className="activity-icon activity-blue"><Icon name="box" size={16} /></div><div><p>Nova encomenda para <strong>{packages[0]?.resident_name || 'morador'}</strong></p><span>Registrada agora · Portaria</span></div></div>
-                <div className="activity-item"><div className="activity-icon activity-green"><Icon name="check" size={16} /></div><div><p>Encomenda retirada por <strong>{packages.find((item) => item.status === 'delivered')?.resident_name || 'morador'}</strong></p><span>Há algumas horas · {user.name}</span></div></div>
+                <div className="activity-item"><div className="activity-icon activity-blue"><Icon name="box" size={16} /></div><div><p>Nova encomenda para <strong>{todayPackages[0]?.resident_name || 'morador'}</strong></p><span>Registrada agora · Portaria</span></div></div>
+                <div className="activity-item"><div className="activity-icon activity-green"><Icon name="check" size={16} /></div><div><p>Encomenda retirada por <strong>{todayPackages.find((item) => item.status === 'delivered')?.resident_name || 'morador'}</strong></p><span>Há algumas horas · {user.name}</span></div></div>
                 <div className="activity-item"><div className="activity-icon activity-amber"><Icon name="clock" size={16} /></div><div><p>Pacote recebido dos <strong>Correios</strong></p><span>Hoje · 09:42 · Portaria</span></div></div>
               </div><button className="activity-link" onClick={() => setActiveNav('packages')}>Ver histórico completo <Icon name="chevron" size={15} /></button></div>
               {renderReportCard()}
@@ -624,7 +667,7 @@ function PackageApp({ token, user, onLogout }) {
           </section>}
 
           <section className="bottom-strip"><div className="strip-icon"><Icon name="camera" size={19} /></div><div><strong>Uma foto, menos trabalho.</strong><span>Fotografe a etiqueta e deixe a leitura dos dados com a gente.</span></div><button onClick={openCreate}>Experimentar agora <Icon name="chevron" size={15} /></button><div className="strip-orbit orbit-one" /><div className="strip-orbit orbit-two" /></section>
-          <footer className="footer"><span>© {new Date().getFullYear()} Package Universe</span><span>Feito para facilitar o dia a dia da portaria <span className="footer-heart">♥</span></span><button onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}>{theme === 'light' ? 'Tema claro' : 'Tema escuro'} <Icon name={theme === 'light' ? 'sun' : 'moon'} size={14} /></button></footer>
+          <footer className="footer"><span>© {new Date().getFullYear()} Diario Universe</span><span>Feito para facilitar o dia a dia da portaria <span className="footer-heart">♥</span></span><button onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}>{theme === 'light' ? 'Tema claro' : 'Tema escuro'} <Icon name={theme === 'light' ? 'sun' : 'moon'} size={14} /></button></footer>
         </div>
       </main>
 
@@ -641,7 +684,7 @@ function PackageApp({ token, user, onLogout }) {
           <div className="modal-actions"><button type="button" className="cancel-btn" onClick={() => setModalOpen(false)}>Cancelar</button><button type="submit" className="primary-btn" disabled={busy}>{busy ? 'Salvando…' : <><Icon name={editing ? 'check' : 'plus'} size={17} />{editing ? 'Salvar alterações' : 'Registrar encomenda'}</>}</button></div>
         </form>
       </section></div>}
-      {iosInstallHelp && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setIosInstallHelp(false); }}><section className="install-modal" role="dialog" aria-modal="true" aria-labelledby="install-title"><button className="icon-btn install-close" onClick={() => setIosInstallHelp(false)} aria-label="Fechar"><Icon name="close" /></button><div className="install-illustration"><Icon name="download" size={24} /></div><h2 id="install-title">Instale no seu iPhone</h2><p>No Safari, toque em <strong>Compartilhar</strong> e depois em <strong>Adicionar à Tela de Início</strong>. O Package Universe ficará disponível como um app.</p><button className="primary-btn" onClick={() => setIosInstallHelp(false)}>Entendi</button></section></div>}
+      {iosInstallHelp && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setIosInstallHelp(false); }}><section className="install-modal" role="dialog" aria-modal="true" aria-labelledby="install-title"><button className="icon-btn install-close" onClick={() => setIosInstallHelp(false)} aria-label="Fechar"><Icon name="close" /></button><div className="install-illustration"><Icon name="download" size={24} /></div><h2 id="install-title">Instale no seu iPhone</h2><p>No Safari, toque em <strong>Compartilhar</strong> e depois em <strong>Adicionar à Tela de Início</strong>. O Diario Universe ficará disponível como um app.</p><button className="primary-btn" onClick={() => setIosInstallHelp(false)}>Entendi</button></section></div>}
       {notice && <div className="toast"><span className="toast-mark"><Icon name="check" size={15} /></span>{notice}<button onClick={() => setNotice('')} aria-label="Fechar notificação"><Icon name="close" size={15} /></button></div>}
     </div>
   );

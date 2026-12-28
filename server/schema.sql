@@ -9,6 +9,8 @@ CREATE TABLE IF NOT EXISTS packages (
     CHECK (status IN ('pending', 'delivered')),
   received_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
   delivered_at TIMESTAMPTZ NULL,
+  delivered_to_type VARCHAR(32) NULL
+    CHECK (delivered_to_type IS NULL OR delivered_to_type IN ('resident', 'visitor_employee')),
   photo_path VARCHAR(255) NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -16,3 +18,6 @@ CREATE TABLE IF NOT EXISTS packages (
 
 CREATE INDEX IF NOT EXISTS idx_packages_received_at ON packages (received_at);
 CREATE INDEX IF NOT EXISTS idx_packages_status ON packages (status);
+
+ALTER TABLE packages
+  ADD COLUMN IF NOT EXISTS delivered_to_type VARCHAR(32) NULL;

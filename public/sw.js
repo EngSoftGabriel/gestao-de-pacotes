@@ -1,4 +1,4 @@
-const CACHE_NAME = 'package-universe-v1';
+const CACHE_NAME = 'diario-universe-v1';
 const APP_SHELL = ['/', '/manifest.webmanifest', '/icon.svg'];
 
 self.addEventListener('install', (event) => {
