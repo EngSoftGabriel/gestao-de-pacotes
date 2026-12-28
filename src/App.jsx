@@ -155,6 +155,78 @@ function LoginScreen({ onLogin }) {
   );
 }
 
+function InviteScreen({ token, onLogin }) {
+  const [invite, setInvite] = useState(null);
+  const [password, setPassword] = useState('');
+  const [confirmation, setConfirmation] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    fetch(`/api/auth/invite/${encodeURIComponent(token)}`)
+      .then(async (response) => {
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.error || 'Convite indisponível.');
+        if (active) setInvite(result);
+      })
+      .catch((inviteError) => {
+        if (active) setError(inviteError.message);
+      });
+    return () => { active = false; };
+  }, [token]);
+
+  async function submit(event) {
+    event.preventDefault();
+    if (password !== confirmation) {
+      setError('As senhas não conferem.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      const response = await fetch('/api/auth/accept-invite', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token, password }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || 'Não foi possível ativar a conta.');
+      onLogin({ token: result.token, user: result.user }, true);
+    } catch (inviteError) {
+      setError(inviteError.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <main className="login-page">
+      <section className="login-brand-panel">
+        <div className="login-brand"><span className="brand-mark"><Icon name="box" size={23} /></span><span>Diario<span className="brand-light">Universe</span></span></div>
+        <div className="login-hero"><span className="login-kicker">CONVITE DE ACESSO</span><h1>Seu acesso está<br /><strong>pronto para começar.</strong></h1><p>Defina uma senha segura para ativar sua conta no Diario Universe.</p></div>
+      </section>
+      <section className="login-form-panel">
+        <div className="login-form-wrap">
+          <div className="login-mobile-brand"><span className="brand-mark"><Icon name="box" size={21} /></span><span>Diario<span className="brand-light">Universe</span></span></div>
+          <span className="login-kicker">ATIVAR CONTA</span>
+          <h2>{invite ? `Olá, ${invite.name}` : 'Validando convite'}</h2>
+          <p className="login-subtitle">{invite ? `Crie sua senha para acessar como ${invite.role === 'admin' ? 'administrador' : 'porteiro'}.` : 'Aguarde enquanto verificamos seu convite.'}</p>
+          {invite && <form onSubmit={submit} className="login-form">
+            <label htmlFor="invite-password">Nova senha</label>
+            <div className="login-input"><Icon name="lock" size={18} /><input id="invite-password" type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Mínimo de 8 caracteres" autoComplete="new-password" minLength="8" required /></div>
+            <label htmlFor="invite-confirmation">Confirmar senha</label>
+            <div className="login-input"><Icon name="lock" size={18} /><input id="invite-confirmation" type="password" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} placeholder="Digite a senha novamente" autoComplete="new-password" minLength="8" required /></div>
+            {error && <div className="login-error" role="alert">{error}</div>}
+            <button className="login-submit" type="submit" disabled={busy}>{busy ? 'Ativando…' : <>Ativar conta <Icon name="chevron" size={17} /></>}</button>
+          </form>}
+          {!invite && error && <div className="login-error" role="alert">{error}</div>}
+        </div>
+      </section>
+    </main>
+  );
+}
+
 function PackageApp({ token, user, onLogout }) {
   const [packages, setPackages] = useState(initialPackages);
   const [isDemo, setIsDemo] = useState(false);
@@ -176,7 +248,29 @@ function PackageApp({ token, user, onLogout }) {
   const [pickupMenuId, setPickupMenuId] = useState(null);
   const [installPrompt, setInstallPrompt] = useState(null);
   const [iosInstallHelp, setIosInstallHelp] = useState(false);
+  const [usersData, setUsersData] = useState({ users: [], invites: [] });
+  const [inviteModalOpen, setInviteModalOpen] = useState(false);
+  const [inviteForm, setInviteForm] = useState({ name: '', login: '', role: 'porter' });
+  const [inviteBusy, setInviteBusy] = useState(false);
+  const [inviteUrl, setInviteUrl] = useState('');
   const fileInput = useRef(null);
+
+  const loadUsers = useCallback(async () => {
+    try {
+      const response = await fetch('/api/auth/users', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (response.status === 401) {
+        onLogout();
+        throw new Error('Sessão expirada.');
+      }
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || 'Não foi possível carregar os usuários.');
+      setUsersData(result);
+    } catch (error) {
+      setNotice(error.message);
+    }
+  }, [token, onLogout]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -196,6 +290,10 @@ function PackageApp({ token, user, onLogout }) {
     window.addEventListener('beforeinstallprompt', onPrompt);
     return () => window.removeEventListener('beforeinstallprompt', onPrompt);
   }, []);
+
+  useEffect(() => {
+    if (user.role === 'admin') loadUsers();
+  }, [user.role, loadUsers]);
 
   useEffect(() => {
     let active = true;
@@ -253,6 +351,45 @@ function PackageApp({ token, user, onLogout }) {
   }, [query, filter]);
   const filteredPackages = useMemo(() => scopePackages.filter(matchesTableFilters), [scopePackages, matchesTableFilters]);
   const recentFilteredPackages = useMemo(() => todayPackages.filter(matchesTableFilters), [todayPackages, matchesTableFilters]);
+
+  function openInvite() {
+    setInviteForm({ name: '', login: '', role: 'porter' });
+    setInviteUrl('');
+    setInviteModalOpen(true);
+  }
+
+  async function submitInvite(event) {
+    event.preventDefault();
+    setInviteBusy(true);
+    try {
+      const response = await fetch('/api/auth/invite', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(inviteForm),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || 'Não foi possível criar o convite.');
+      setInviteUrl(result.invite_url);
+      await loadUsers();
+      setNotice('Convite criado. Copie o link e envie ao usuário.');
+    } catch (error) {
+      setNotice(error.message);
+    } finally {
+      setInviteBusy(false);
+    }
+  }
+
+  async function copyInviteUrl() {
+    try {
+      await navigator.clipboard.writeText(inviteUrl);
+      setNotice('Link do convite copiado.');
+    } catch {
+      setNotice('Não foi possível copiar automaticamente. Selecione o link.');
+    }
+  }
 
   function openCreate() {
     setEditing(null);
@@ -551,6 +688,34 @@ function PackageApp({ token, user, onLogout }) {
     else setNotice('Para instalar, abra o menu do navegador e escolha “Instalar app” ou “Adicionar à tela inicial”.');
   }
 
+  function renderUsersPage() {
+    return (
+      <div className="panel users-panel">
+        <div className="panel-heading">
+          <div><div className="section-title-row"><h2>Usuários</h2><span className="total-pill">{usersData.users.length}</span></div><p>Convide porteiros e administradores para acessar o sistema.</p></div>
+          <button className="primary-btn" onClick={openInvite}><Icon name="plus" size={17} /> Convidar usuário</button>
+        </div>
+        <div className="users-list">
+          {usersData.users.map((account) => (
+            <div className="user-row" key={account.id}>
+              <div className="avatar avatar-user">{initials(account.name)}</div>
+              <div><strong>{account.name}</strong><span>{account.login}</span></div>
+              <span className={`role-pill ${account.role}`}>{account.role === 'admin' ? 'Administrador' : 'Porteiro'}</span>
+            </div>
+          ))}
+          {usersData.invites.map((invite) => (
+            <div className="user-row invite-row" key={invite.id}>
+              <div className="avatar avatar-user">{initials(invite.name)}</div>
+              <div><strong>{invite.name}</strong><span>{invite.login}</span></div>
+              <span className="invite-pill">Convite pendente</span>
+            </div>
+          ))}
+          {!usersData.users.length && !usersData.invites.length && <div className="empty-row">Nenhum usuário cadastrado.</div>}
+        </div>
+      </div>
+    );
+  }
+
   function renderPackagePanel(showAll) {
     const panelPackages = showAll ? filteredPackages : recentFilteredPackages;
     const visiblePackages = showAll ? panelPackages : panelPackages.slice(0, 6);
@@ -611,6 +776,7 @@ function PackageApp({ token, user, onLogout }) {
     { key: 'overview', label: 'Visão geral', icon: 'grid' },
     { key: 'packages', label: 'Encomendas', icon: 'box', count: pendingCount },
     { key: 'reports', label: 'Relatórios', icon: 'chart' },
+    ...(user.role === 'admin' ? [{ key: 'users', label: 'Usuários', icon: 'user' }] : []),
   ];
 
   return (
@@ -663,7 +829,7 @@ function PackageApp({ token, user, onLogout }) {
             <article className="stat-card stat-highlight"><div className="stat-top"><span className="stat-label">Organização do dia</span><span className="sparkle">✳</span></div><div className="highlight-copy">Portaria em<br /><strong>ritmo tranquilo.</strong></div><p>{pendingCount ? `${pendingCount} encomenda${pendingCount > 1 ? 's' : ''} esperando para ser retirada${pendingCount > 1 ? 's' : ''}.` : 'Nenhuma encomenda aguardando retirada.'}</p><div className="highlight-dots"><i /><i /><i /><i /><i /></div></article>
           </section>
 
-          {activeNav === 'packages' ? <section className="packages-page">{renderPackagePanel(true)}</section> : activeNav === 'reports' ? <section className="reports-page">
+          {activeNav === 'users' && user.role === 'admin' ? <section className="users-page">{renderUsersPage()}</section> : activeNav === 'packages' ? <section className="packages-page">{renderPackagePanel(true)}</section> : activeNav === 'reports' ? <section className="reports-page">
             <div className="panel">
               <div className="panel-heading"><div><div className="section-title-row"><h2>Relatórios</h2></div><p>Selecione o período e baixe o resumo das encomendas em PDF.</p></div></div>
               {renderReportCard()}
@@ -698,6 +864,18 @@ function PackageApp({ token, user, onLogout }) {
           <div className="modal-actions"><button type="button" className="cancel-btn" onClick={() => setModalOpen(false)}>Cancelar</button><button type="submit" className="primary-btn" disabled={busy}>{busy ? 'Salvando…' : <><Icon name={editing ? 'check' : 'plus'} size={17} />{editing ? 'Salvar alterações' : 'Registrar encomenda'}</>}</button></div>
         </form>
       </section></div>}
+      {inviteModalOpen && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setInviteModalOpen(false); }}><section className="package-modal invite-modal" role="dialog" aria-modal="true" aria-labelledby="invite-title">
+        <div className="modal-heading"><div><span className="modal-kicker">ACESSO AO SISTEMA</span><h2 id="invite-title">Convidar usuário</h2><p>Copie o link e envie ao usuário para ele definir a própria senha.</p></div><button className="icon-btn" onClick={() => setInviteModalOpen(false)} aria-label="Fechar"><Icon name="close" /></button></div>
+        <form onSubmit={submitInvite}>
+          <div className="form-grid">
+            <label>Nome <span>*</span><input required value={inviteForm.name} onChange={(event) => setInviteForm({ ...inviteForm, name: event.target.value })} placeholder="Nome completo" /></label>
+            <label>E-mail <span>*</span><input required type="email" value={inviteForm.login} onChange={(event) => setInviteForm({ ...inviteForm, login: event.target.value })} placeholder="usuario@email.com" /></label>
+            <label>Papel <span>*</span><select value={inviteForm.role} onChange={(event) => setInviteForm({ ...inviteForm, role: event.target.value })}><option value="porter">Porteiro</option><option value="admin">Administrador</option></select></label>
+          </div>
+          {inviteUrl && <div className="invite-link-card"><span>Link do convite</span><input readOnly value={inviteUrl} onFocus={(event) => event.target.select()} /><button type="button" onClick={copyInviteUrl}>Copiar link</button></div>}
+          <div className="modal-actions"><button type="button" className="cancel-btn" onClick={() => setInviteModalOpen(false)}>Cancelar</button><button type="submit" className="primary-btn" disabled={inviteBusy}>{inviteBusy ? 'Criando…' : <><Icon name="plus" size={17} /> Criar convite</>}</button></div>
+        </form>
+      </section></div>}
       {iosInstallHelp && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setIosInstallHelp(false); }}><section className="install-modal" role="dialog" aria-modal="true" aria-labelledby="install-title"><button className="icon-btn install-close" onClick={() => setIosInstallHelp(false)} aria-label="Fechar"><Icon name="close" /></button><div className="install-illustration"><Icon name="download" size={24} /></div><h2 id="install-title">Instale no seu iPhone</h2><p>No Safari, toque em <strong>Compartilhar</strong> e depois em <strong>Adicionar à Tela de Início</strong>. O Diario Universe ficará disponível como um app.</p><button className="primary-btn" onClick={() => setIosInstallHelp(false)}>Entendi</button></section></div>}
       {notice && <div className="toast"><span className="toast-mark"><Icon name="check" size={15} /></span>{notice}<button onClick={() => setNotice('')} aria-label="Fechar notificação"><Icon name="close" size={15} /></button></div>}
     </div>
@@ -706,12 +884,17 @@ function PackageApp({ token, user, onLogout }) {
 
 function App() {
   const [auth, setAuth] = useState(readStoredAuth);
+  const [inviteToken, setInviteToken] = useState(() =>
+    new URLSearchParams(window.location.hash.slice(1)).get('convite'),
+  );
 
   const handleLogin = useCallback((nextAuth, remember) => {
     localStorage.removeItem(AUTH_STORAGE_KEY);
     sessionStorage.removeItem(AUTH_STORAGE_KEY);
     (remember ? localStorage : sessionStorage).setItem(AUTH_STORAGE_KEY, JSON.stringify(nextAuth));
     setAuth(nextAuth);
+    setInviteToken(null);
+    window.history.replaceState(null, '', window.location.pathname + window.location.search);
   }, []);
 
   const handleLogout = useCallback(() => {
@@ -720,6 +903,7 @@ function App() {
     setAuth(null);
   }, []);
 
+  if (inviteToken) return <InviteScreen token={inviteToken} onLogin={handleLogin} />;
   if (!auth) return <LoginScreen onLogin={handleLogin} />;
   return <PackageApp token={auth.token} user={auth.user} onLogout={handleLogout} />;
 }

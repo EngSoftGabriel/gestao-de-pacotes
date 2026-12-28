@@ -29,6 +29,7 @@ O projeto inclui uma função serverless em `api/index.js`. No projeto da Vercel
 - `AUTH_LOGIN`: login do aplicativo
 - `AUTH_PASSWORD`: senha do aplicativo
 - `AUTH_NAME`: nome exibido no aplicativo
+- `APP_URL`: URL pública do frontend usada nos links de convite
 
 No painel do Neon, copie a connection string do banco e cole em `DATABASE_URL` na Vercel. Após configurar a variável, faça o deploy novamente.
 
@@ -37,6 +38,7 @@ O botão **Baixar app** instala a aplicação como PWA em dispositivos compatív
 ## Funcionalidades
 
 - Cadastro e edição de encomendas com foto, leitura OCR em português/inglês e campos revisáveis.
+- Usuários persistidos no banco, convidados pelo administrador e com senha protegida por hash.
 - Registro opcional do porteiro, unidade, transportadora e código de rastreio.
 - Marcação da encomenda como entregue ao morador, com data e hora.
 - Busca, filtros, remoção e resumo das encomendas.

@@ -3,8 +3,9 @@ import express from 'express';
 import cors from 'cors';
 import multer from 'multer';
 import pg from 'pg';
+import bcrypt from 'bcryptjs';
 import path from 'node:path';
-import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
 
@@ -21,6 +22,7 @@ const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
 });
 let packageSchemaPromise;
+let authSchemaPromise;
 
 function ensurePackageSchema() {
   if (!packageSchemaPromise) {
@@ -35,27 +37,72 @@ function ensurePackageSchema() {
   return packageSchemaPromise;
 }
 
-const authTokens = new Map();
-const authAccounts = [
-  {
-    login: process.env.AUTH_LOGIN?.trim(),
-    password: process.env.AUTH_PASSWORD,
-    name: process.env.AUTH_NAME?.trim() || 'Usuário',
-    role: 'porter',
-  },
-  {
-    login: process.env.AUTH_ADMIN_LOGIN?.trim(),
-    password: process.env.AUTH_ADMIN_PASSWORD,
-    name: process.env.AUTH_ADMIN_NAME?.trim() || 'Administrador',
-    role: 'admin',
-  },
-].filter((account) => account.login && account.password);
-
-function credentialsEqual(left, right) {
-  const leftBuffer = Buffer.from(left);
-  const rightBuffer = Buffer.from(right);
-  return leftBuffer.length === rightBuffer.length && timingSafeEqual(leftBuffer, rightBuffer);
+function normalizeLogin(value) {
+  return String(value || '').trim().toLowerCase();
 }
+
+function hashInviteToken(token) {
+  return createHash('sha256').update(token).digest('hex');
+}
+
+function issueAuthSession(user) {
+  const token = randomBytes(32).toString('hex');
+  authTokens.set(token, { user, expiresAt: Date.now() + (8 * 60 * 60 * 1000) });
+  return { token, user };
+}
+
+function ensureAuthSchema() {
+  if (!authSchemaPromise) {
+    authSchemaPromise = (async () => {
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS users (
+          id SERIAL PRIMARY KEY,
+          name VARCHAR(160) NOT NULL,
+          login VARCHAR(160) NOT NULL UNIQUE,
+          password_hash VARCHAR(255) NOT NULL,
+          role VARCHAR(10) NOT NULL DEFAULT 'porter'
+            CHECK (role IN ('porter', 'admin')),
+          created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+      `);
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS user_invites (
+          id SERIAL PRIMARY KEY,
+          name VARCHAR(160) NOT NULL,
+          login VARCHAR(160) NOT NULL UNIQUE,
+          role VARCHAR(10) NOT NULL
+            CHECK (role IN ('porter', 'admin')),
+          token_hash VARCHAR(64) NOT NULL UNIQUE,
+          expires_at TIMESTAMPTZ NOT NULL,
+          accepted_at TIMESTAMPTZ NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+      `);
+
+      const legacyAccounts = [
+        { login: process.env.AUTH_LOGIN, password: process.env.AUTH_PASSWORD, name: process.env.AUTH_NAME, role: 'porter' },
+        { login: process.env.AUTH_ADMIN_LOGIN, password: process.env.AUTH_ADMIN_PASSWORD, name: process.env.AUTH_ADMIN_NAME, role: 'admin' },
+      ].filter((account) => account.login && account.password);
+
+      for (const account of legacyAccounts) {
+        const login = normalizeLogin(account.login);
+        const passwordHash = await bcrypt.hash(account.password, 12);
+        await pool.query(`
+          INSERT INTO users (name, login, password_hash, role)
+          VALUES ($1, $2, $3, $4)
+          ON CONFLICT (login) DO NOTHING
+        `, [account.name?.trim() || 'Usuário', login, passwordHash, account.role]);
+      }
+    })().catch((error) => {
+      authSchemaPromise = null;
+      throw error;
+    });
+  }
+  return authSchemaPromise;
+}
+
+const authTokens = new Map();
 
 function requireAuth(req, res, next) {
   const token = req.get('authorization')?.replace(/^Bearer\s+/i, '');
@@ -66,6 +113,14 @@ function requireAuth(req, res, next) {
     return;
   }
   req.authUser = session.user;
+  next();
+}
+
+function requireAdmin(req, res, next) {
+  if (req.authUser.role !== 'admin') {
+    res.status(403).json({ error: 'Acesso permitido apenas para administradores.' });
+    return;
+  }
   next();
 }
 
@@ -91,24 +146,163 @@ app.use(cors());
 app.use(express.json());
 app.use('/uploads', express.static(uploadDirectory));
 
-app.post('/api/auth/login', (req, res) => {
-  if (!authAccounts.length) {
-    res.status(503).json({ error: 'A autenticação ainda não foi configurada no servidor.' });
-    return;
+app.post('/api/auth/login', async (req, res) => {
+  try {
+    await ensureAuthSchema();
+    const login = normalizeLogin(req.body?.login);
+    const password = String(req.body?.password || '');
+    const { rows } = await pool.query(
+      'SELECT id, name, login, password_hash, role FROM users WHERE login = $1',
+      [login],
+    );
+    const account = rows[0];
+    if (!account || !(await bcrypt.compare(password, account.password_hash))) {
+      res.status(401).json({ error: 'Login ou senha inválidos.' });
+      return;
+    }
+    const user = { id: account.id, name: account.name, login: account.login, role: account.role };
+    res.json(issueAuthSession(user));
+  } catch (error) {
+    console.error('Could not authenticate:', error.message);
+    res.status(503).json({ error: 'Autenticação indisponível.' });
   }
-  const login = String(req.body?.login || '').trim();
-  const password = String(req.body?.password || '');
-  const account = authAccounts.find((candidate) =>
-    credentialsEqual(login, candidate.login) && credentialsEqual(password, candidate.password),
-  );
-  if (!account) {
-    res.status(401).json({ error: 'Login ou senha inválidos.' });
-    return;
+});
+
+app.post('/api/auth/invite', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    await ensureAuthSchema();
+    const name = String(req.body?.name || '').trim();
+    const login = normalizeLogin(req.body?.login);
+    const role = req.body?.role;
+    if (!name || !login || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(login)) {
+      res.status(400).json({ error: 'Informe nome e um e-mail válido.' });
+      return;
+    }
+    if (!['porter', 'admin'].includes(role)) {
+      res.status(400).json({ error: 'Papel inválido.' });
+      return;
+    }
+    const existing = await pool.query('SELECT id FROM users WHERE login = $1', [login]);
+    if (existing.rows.length) {
+      res.status(409).json({ error: 'Já existe um usuário com este e-mail.' });
+      return;
+    }
+
+    const token = randomBytes(32).toString('hex');
+    const expiresAt = new Date(Date.now() + (48 * 60 * 60 * 1000));
+    const { rows } = await pool.query(`
+      INSERT INTO user_invites (name, login, role, token_hash, expires_at)
+      VALUES ($1, $2, $3, $4, $5)
+      ON CONFLICT (login) DO UPDATE SET
+        name = EXCLUDED.name,
+        role = EXCLUDED.role,
+        token_hash = EXCLUDED.token_hash,
+        expires_at = EXCLUDED.expires_at,
+        accepted_at = NULL,
+        created_at = CURRENT_TIMESTAMP
+      RETURNING id
+    `, [name, login, role, hashInviteToken(token), expiresAt]);
+    const appUrl = (process.env.APP_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+    res.status(201).json({
+      invite: { id: rows[0].id, name, login, role, expires_at: expiresAt },
+      invite_url: `${appUrl}/#convite=${token}`,
+    });
+  } catch (error) {
+    console.error('Could not create invite:', error.message);
+    res.status(500).json({ error: 'Não foi possível criar o convite.' });
   }
-  const token = randomBytes(32).toString('hex');
-  const user = { name: account.name, login: account.login, role: account.role };
-  authTokens.set(token, { user, expiresAt: Date.now() + (8 * 60 * 60 * 1000) });
-  res.json({ token, user });
+});
+
+app.get('/api/auth/invite/:token', async (req, res) => {
+  try {
+    await ensureAuthSchema();
+    const { rows } = await pool.query(`
+      SELECT name, login, role, expires_at
+      FROM user_invites
+      WHERE token_hash = $1 AND accepted_at IS NULL
+    `, [hashInviteToken(req.params.token)]);
+    if (!rows.length) {
+      res.status(404).json({ error: 'Convite inválido ou já utilizado.' });
+      return;
+    }
+    if (new Date(rows[0].expires_at) <= new Date()) {
+      res.status(410).json({ error: 'Este convite expirou.' });
+      return;
+    }
+    res.json(rows[0]);
+  } catch (error) {
+    console.error('Could not load invite:', error.message);
+    res.status(503).json({ error: 'Convite indisponível.' });
+  }
+});
+
+app.post('/api/auth/accept-invite', async (req, res) => {
+  let client;
+  try {
+    client = await pool.connect();
+    await ensureAuthSchema();
+    const token = String(req.body?.token || '');
+    const password = String(req.body?.password || '');
+    if (password.length < 8) {
+      res.status(400).json({ error: 'A senha deve ter pelo menos 8 caracteres.' });
+      return;
+    }
+    await client.query('BEGIN');
+    const { rows } = await client.query(`
+      SELECT id, name, login, role, expires_at
+      FROM user_invites
+      WHERE token_hash = $1 AND accepted_at IS NULL
+      FOR UPDATE
+    `, [hashInviteToken(token)]);
+    if (!rows.length) {
+      await client.query('ROLLBACK');
+      res.status(404).json({ error: 'Convite inválido ou já utilizado.' });
+      return;
+    }
+    if (new Date(rows[0].expires_at) <= new Date()) {
+      await client.query('ROLLBACK');
+      res.status(410).json({ error: 'Este convite expirou.' });
+      return;
+    }
+    const passwordHash = await bcrypt.hash(password, 12);
+    const inserted = await client.query(`
+      INSERT INTO users (name, login, password_hash, role)
+      VALUES ($1, $2, $3, $4)
+      RETURNING id, name, login, role
+    `, [rows[0].name, rows[0].login, passwordHash, rows[0].role]);
+    await client.query('UPDATE user_invites SET accepted_at = CURRENT_TIMESTAMP WHERE id = $1', [rows[0].id]);
+    await client.query('COMMIT');
+    res.json(issueAuthSession(inserted.rows[0]));
+  } catch (error) {
+    if (client) await client.query('ROLLBACK').catch(() => {});
+    console.error('Could not accept invite:', error.message);
+    res.status(error.code === '23505' ? 409 : 500).json({
+      error: error.code === '23505' ? 'Este e-mail já possui uma conta.' : 'Não foi possível ativar a conta.',
+    });
+  } finally {
+    if (client) client.release();
+  }
+});
+
+app.get('/api/auth/users', requireAuth, requireAdmin, async (_req, res) => {
+  try {
+    await ensureAuthSchema();
+    const users = await pool.query(`
+      SELECT id, name, login, role, created_at
+      FROM users
+      ORDER BY name
+    `);
+    const invites = await pool.query(`
+      SELECT id, name, login, role, expires_at, created_at
+      FROM user_invites
+      WHERE accepted_at IS NULL AND expires_at > CURRENT_TIMESTAMP
+      ORDER BY created_at DESC
+    `);
+    res.json({ users: users.rows, invites: invites.rows });
+  } catch (error) {
+    console.error('Could not list users:', error.message);
+    res.status(503).json({ error: 'Usuários indisponíveis.' });
+  }
 });
 
 const fields = ['resident_name', 'unit', 'tracking_code', 'carrier', 'received_by', 'status', 'delivered_to_type'];

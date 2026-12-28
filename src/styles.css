@@ -307,6 +307,22 @@ h1, h2, h3, p { margin-top: 0; }
 .form-grid input:focus, .form-grid select:focus { border-color: #9990e5; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 19px; padding-top: 15px; border-top: 1px solid var(--line); }
 .cancel-btn { min-height: 37px; padding: 0 14px; border: 1px solid var(--line); border-radius: 7px; color: var(--muted); background: var(--panel); font-size: 10px; font-weight: 600; }
+.users-panel { overflow: hidden; }
+.users-panel .panel-heading { align-items: center; }
+.users-list { display: grid; padding: 0 16px 14px; }
+.user-row { min-height: 64px; display: grid; grid-template-columns: 34px 1fr auto; align-items: center; gap: 10px; border-top: 1px solid var(--soft-line); }
+.user-row:first-child { border-top: 0; }
+.user-row > div:nth-child(2) { display: grid; gap: 4px; }
+.user-row strong { color: var(--ink); font-size: 10px; }
+.user-row span:not(.role-pill):not(.invite-pill) { color: var(--muted); font-size: 9px; }
+.role-pill, .invite-pill { padding: 5px 8px; border-radius: 6px; font-size: 8px; font-weight: 700; }
+.role-pill.admin { color: #6258d9; background: #eeedff; }
+.role-pill.porter { color: #4c7b69; background: #eaf7ef; }
+.invite-pill { color: #8b671f; background: #fff3c9; }
+.invite-link-card { display: grid; gap: 7px; margin-top: 16px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-alt); }
+.invite-link-card span { color: var(--muted); font-size: 9px; font-weight: 700; }
+.invite-link-card input { width: 100%; height: 36px; padding: 0 9px; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); background: var(--panel); font-size: 9px; }
+.invite-link-card button { justify-self: start; padding: 7px 10px; border: 0; border-radius: 6px; color: white; background: var(--blue); font-size: 9px; font-weight: 700; }
 .toast { position: fixed; right: 24px; bottom: 22px; z-index: 70; min-height: 45px; display: flex; align-items: center; gap: 9px; padding: 0 10px; border: 1px solid var(--line); border-radius: 9px; color: var(--ink); background: var(--panel); box-shadow: 0 8px 30px #1c203120; font-size: 10px; }
 .toast-mark { width: 23px; height: 23px; display: grid; place-items: center; border-radius: 50%; color: #39946c; background: #e9f7ef; }
 .toast button { display: grid; place-items: center; margin-left: 7px; border: 0; color: var(--muted); background: transparent; }
