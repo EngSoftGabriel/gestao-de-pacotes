@@ -562,10 +562,21 @@ function PackageApp({ token, user, onLogout }) {
             <td data-label="Recebida em"><span className="received-time">{formatDate(item.received_at, { dateStyle: undefined, timeStyle: 'short' })}</span><span className="received-date">{isOperationalToday(item.received_at, currentTime) ? 'Hoje' : new Date(item.received_at).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' })}</span></td>
             <td data-label="Status"><div className="status-cell">
               {item.status === 'delivered'
-                ? <button className="status-badge delivered" onClick={() => toggleDelivered(item)} title="Clique para voltar a pendente"><span />Entregue</button>
+                ? <div className="delivered-info">
+                    <button className="status-badge delivered" onClick={() => toggleDelivered(item)} title="Clique para voltar a pendente"><span />Entregue</button>
+                    <span className="delivered-time">
+                      {item.delivered_at
+                        ? `às ${new Date(item.delivered_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`
+                        : 'horário indisponível'}
+                    </span>
+                  </div>
                 : <span className="status-badge pending"><span />Pendente</span>}
               {item.status === 'pending' && <div className="pickup-menu-wrap">
-                <button className="pickup-btn" onClick={() => setPickupMenuId((current) => current === item.id ? null : item.id)}><Icon name="check" size={13} /> Registrar retirada</button>
+                <button
+                  className={`pickup-btn ${isOperationalToday(item.received_at, currentTime) ? 'current-day' : 'overdue'}`}
+                  onClick={() => setPickupMenuId((current) => current === item.id ? null : item.id)}
+                  title={isOperationalToday(item.received_at, currentTime) ? 'Encomenda do dia atual' : 'Encomenda de dia anterior'}
+                ><Icon name="check" size={13} /> Registrar retirada</button>
                 {pickupMenuId === item.id && <div className="pickup-menu">
                   <span>Quem retirou?</span>
                   <button onClick={() => toggleDelivered(item, 'resident')}><Icon name="user" size={14} /> Morador</button>

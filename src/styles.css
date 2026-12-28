@@ -214,9 +214,14 @@ h1, h2, h3, p { margin-top: 0; }
 .status-badge.delivered { color: #358b65; background: #eaf7ef; }
 .status-badge.delivered span { background: #54b788; }
 .status-cell { display: flex; align-items: center; gap: 6px; }
+.delivered-info { display: grid; gap: 3px; }
+.delivered-time { color: #358b65; font-size: 8px; font-weight: 600; }
 .pickup-menu-wrap { position: relative; }
-.pickup-btn { height: 22px; display: inline-flex; align-items: center; gap: 4px; padding: 0 7px; border: 0; border-radius: 5px; color: #fff; background: #2f9b68; font-size: 8px; font-weight: 700; }
-.pickup-btn:hover { background: #238454; }
+.pickup-btn { height: 22px; display: inline-flex; align-items: center; gap: 4px; padding: 0 7px; border: 0; border-radius: 5px; font-size: 8px; font-weight: 700; }
+.pickup-btn.current-day { color: #805b16; background: #fff1bf; }
+.pickup-btn.current-day:hover { background: #ffe49a; }
+.pickup-btn.overdue { color: #fff; background: #d84f55; }
+.pickup-btn.overdue:hover { background: #bd4046; }
 .pickup-menu { position: absolute; z-index: 20; top: calc(100% + 5px); right: 0; width: 158px; display: grid; gap: 3px; padding: 7px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); box-shadow: 0 8px 20px #182b4d26; }
 .pickup-menu span { padding: 2px 5px; color: var(--muted); font-size: 8px; font-weight: 700; text-transform: uppercase; }
 .pickup-menu button { height: 27px; display: flex; align-items: center; gap: 7px; padding: 0 7px; border: 0; border-radius: 5px; color: var(--ink); background: transparent; font-size: 9px; text-align: left; }
