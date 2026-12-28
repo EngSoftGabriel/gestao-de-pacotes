@@ -378,7 +378,10 @@ function PackageApp({ token, user, onLogout }) {
           onLogout();
           throw new Error('Sua sessão expirou. Entre novamente.');
         }
-        if (!response.ok) throw new Error('Não foi possível atualizar o status.');
+        if (!response.ok) {
+          const result = await response.json().catch(() => ({}));
+          throw new Error(result.error || 'Não foi possível atualizar o status.');
+        }
         const saved = await response.json();
         setPackages((current) => current.map((entry) => entry.id === item.id ? saved : entry));
       }

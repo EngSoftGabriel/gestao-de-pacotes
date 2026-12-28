@@ -20,6 +20,20 @@ const { Pool } = pg;
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
 });
+let packageSchemaPromise;
+
+function ensurePackageSchema() {
+  if (!packageSchemaPromise) {
+    packageSchemaPromise = pool.query(`
+      ALTER TABLE packages
+      ADD COLUMN IF NOT EXISTS delivered_to_type VARCHAR(32) NULL
+    `).catch((error) => {
+      packageSchemaPromise = null;
+      throw error;
+    });
+  }
+  return packageSchemaPromise;
+}
 
 const authTokens = new Map();
 const authAccounts = [
@@ -143,7 +157,15 @@ app.get('/api/health', async (_req, res) => {
   }
 });
 
-app.use('/api/packages', requireAuth);
+app.use('/api/packages', requireAuth, async (req, res, next) => {
+  try {
+    await ensurePackageSchema();
+    next();
+  } catch (error) {
+    console.error('Could not prepare package schema:', error.message);
+    res.status(503).json({ error: 'Banco de dados indisponível.' });
+  }
+});
 
 app.get('/api/packages', async (req, res) => {
   try {
